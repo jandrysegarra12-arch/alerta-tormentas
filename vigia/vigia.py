@@ -16,14 +16,16 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from PIL import Image
 
+import fuentes
 import satelite as sat
 from analisis import LUGARES, evaluar, flujo, tormentas
+from proyeccion import proyectar
 
 EC = timezone(timedelta(hours=-5))
 APP = os.environ.get("APP_URL", "").rstrip("/")
 CLAVE = os.environ.get("CLAVE_VIGIA", "")
-FORMATO = 3  # si cambia, no se reutiliza lo publicado antes
-MODELOS = ["ecmwf_ifs025", "gfs_seamless", "icon_seamless", "gem_seamless", "meteofrance_seamless"]
+FORMATO = 4  # si cambia, no se reutiliza lo publicado antes
+MODELOS = list(fuentes.MODELOS)
 
 def api(ruta, datos=None):
     cuerpo = json.dumps(datos).encode() if datos is not None else None
@@ -36,13 +38,15 @@ def imagen_webp(t):
     """Temperatura del tope en grises (-90 a 15 grados = 0 a 255); la app le pone los colores."""
     g = np.clip((t + 90) / 105 * 255, 0, 255).round().astype(np.uint8)
     b = io.BytesIO()
-    Image.fromarray(g).convert("RGB").save(b, "WEBP", quality=82, method=5)
+    Image.fromarray(g).convert("RGB").save(b, "WEBP", quality=91, method=5)
     return b.getvalue()
 
 
 def ventanas(horas, prob):
     """Tramos del dia en que puede llover: [{ini, fin, mm}] con horas contadas desde las 00:00 de hoy."""
-    moja = [v >= 0.3 or (v >= 0.1 and (p or 0) >= 70) for v, p in zip(horas, prob)]
+    # 15 % en una hora ya es el doble de lo normal; en dias muy lluviosos se dejan solo las horas mas probables
+    tope = [max(15, 0.6 * max(prob[d * 24:d * 24 + 24])) for d in range(7)]
+    moja = [v >= 0.1 and p >= tope[h // 24] for h, (v, p) in enumerate(zip(horas, prob))]
     salida = []
     for d in range(7):
         tramos = []
@@ -66,7 +70,7 @@ def pronostico():
     base = (f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
             "&timezone=America/Guayaquil&forecast_days=8")
     a = json.loads(sat.pedir(base + "&hourly=precipitation&models=" + ",".join(MODELOS)))
-    b = json.loads(sat.pedir(base + "&hourly=precipitation_probability,temperature_2m,cloud_cover"
+    b = json.loads(sat.pedir(base + "&hourly=temperature_2m,cloud_cover"
                                     "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m"))
     salida = {}
     for clave, x, y in zip(LUGARES, a, b):
@@ -74,16 +78,12 @@ def pronostico():
         m = np.array([[np.nan if q is None else q for q in h[f"precipitation_{k}"]] for k in MODELOS], float)
         # la lluvia viene acumulada de la hora anterior: se corre para que h sea "de h a h+1"
         m = m[:, 1:169]
-        m = m[np.isnan(m).mean(1) < 0.7]
-        prob = [p or 0 for p in y["hourly"]["precipitation_probability"][1:169]]
-        horas = [round(float(v), 1) for v in np.nan_to_num(np.nanmedian(m, 0))]
+        med, pr, _ = fuentes.comparar(m)
+        horas, prob = [round(float(v), 1) for v in med], [int(round(100 * float(v))) for v in pr]
         dias = []
         temps = [round(v) if v is not None else None for v in y["hourly"]["temperature_2m"][:168]]
         for d in range(7):
-            s = np.sort(np.nansum(m[:, d * 24:d * 24 + 24], 1))
-            dias.append(dict(fecha=h["time"][d * 24][:10], min=round(float(s[0]), 1),
-                             med=round(float(np.median(s)), 1), max=round(float(s[-1]), 1),
-                             prob=max(prob[d * 24:d * 24 + 24]),
+            dias.append(dict(fecha=h["time"][d * 24][:10], **fuentes.dia(m, d),
                              tmin=min(v for v in temps[d * 24:d * 24 + 24] if v is not None),
                              tmax=max(v for v in temps[d * 24:d * 24 + 24] if v is not None)))
         c = y["current"]
@@ -91,13 +91,15 @@ def pronostico():
             desde=h["time"][0], dias=dias, horas=horas, prob=prob, ventanas=ventanas(horas, prob),
             temps=temps, nubes=y["hourly"]["cloud_cover"][:168],
             temp=c["temperature_2m"], sens=c["apparent_temperature"], hum=c["relative_humidity_2m"],
-            viento=c["wind_speed_10m"])
+            viento=c["wind_speed_10m"],
+            modelos={n: [None if np.isnan(t).any() else round(float(t.sum()), 1) for t in m[i, :168].reshape(7, 24)]
+                     for i, n in enumerate(fuentes.MODELOS.values())})
     return salida
 
 
 def cuanto(mm):
-    return ("casi nada de lluvia" if mm < 1 else "poca lluvia" if mm < 5 else "lluvia moderada" if mm < 15
-            else "va a llover harto" if mm < 35 else "lluvia muy fuerte")
+    return ("sin lluvia importante" if mm < 1 else "lluvia débil" if mm < 5 else "lluvia moderada" if mm < 15
+            else "lluvia fuerte" if mm < 35 else "lluvia muy fuerte")
 
 
 def reloj(ahora, mins):
@@ -129,7 +131,23 @@ def mensaje(nombre, e, ahora):
     return "nada", f"Sin tormenta en {nombre}", "Sin actividad en 120 km."
 
 
-def analizar(ahora, con_pronostico=None):
+def contar_rayos(previo, rayos, desde, ahora):
+    """Rayos a menos de 30 km de cada ciudad, en tramos de 10 minutos, durante 24 horas."""
+    limite = int(ahora.timestamp() // 600) - 144
+    hist = {k: {b: n for b, n in ((previo or {}).get("rayos_hist") or {}).get(k, {}).items() if int(b) >= limite} for k in LUGARES}
+    nuevos = rayos[rayos[:, 0] < (ahora - desde).total_seconds() / 60]
+    for k, (_, la, lo) in LUGARES.items():
+        cerca = nuevos[np.hypot((nuevos[:, 1] - la) * 110.6, (nuevos[:, 2] - lo) * 111.1) <= 30]
+        for m in cerca[:, 0]:
+            b = str(int((ahora.timestamp() - m * 60) // 600))
+            hist[k][b] = hist[k].get(b, 0) + 1
+    # desde cuando hay conteo, para no llamar "24 horas" a menos tiempo
+    ini = (previo or {}).get("rayos_inicio")
+    ini = max(datetime.fromisoformat(ini), ahora - timedelta(hours=24)) if ini else desde
+    return hist, ini.isoformat(timespec="seconds")
+
+
+def analizar(ahora, con_pronostico=None, previo=None):
     lista = sat.lista_infrarrojo(ahora, 65)[-5:]
     if not lista:
         raise RuntimeError("no hay imagenes recientes del satelite")
@@ -139,8 +157,13 @@ def analizar(ahora, con_pronostico=None):
     finas = {x[0]: r[2] for x, r in zip(lista, leidas) if r[1] < 0.02}
     if not imgs:
         raise RuntimeError("las imagenes recientes llegaron incompletas")
-    rayos, ok, total = sat.leer_rayos(ahora - timedelta(minutes=12), ahora)
+    # se leen los rayos desde la ultima revision, para que el conteo del dia no tenga huecos ni repetidos
+    antes = (previo or {}).get("rayos_hasta")
+    desde = max(datetime.fromisoformat(antes), ahora - timedelta(minutes=60)) if antes else ahora - timedelta(minutes=60)
+    todos, ok, total = sat.leer_rayos(min(desde, ahora - timedelta(minutes=12)), ahora)
+    rayos = todos[todos[:, 0] <= 12]
     sts = tormentas(imgs, rayos)
+    adv, adv_ok, aer = otras_fuentes(ahora, previo)
     # el barrido dura 10 min y pasa por Ecuador hacia la mitad
     edad = max(0, (ahora - imgs[-1][0]).total_seconds() / 60 - 5)
     lugares = {}
@@ -149,10 +172,14 @@ def analizar(ahora, con_pronostico=None):
         s = sts[e["tormenta"]] if "tormenta" in e else None
         # nube chica que crece de golpe: su velocidad y su final no son confiables
         e["brote"] = bool(s and s["crece"] and s["crece"] > 2 and s["area"] < 1500)
+        # lo que se observa en tierra manda sobre lo que se estima desde la nube
+        if k == "santa-rosa" and aer and aer["lluvia"] <= 1 and (ahora - datetime.fromisoformat(aer["hora"])).total_seconds() < 3000:
+            e["mmh"] = min(e["mmh"], 2.0)
         e["nombre"], e["lat"], e["lon"] = n, la, lo
         e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora)
         lugares[k] = e
     ve, vn = flujo(imgs)
+    hist, ini = contar_rayos(previo, todos, desde, ahora)
     estado = dict(
         formato=FORMATO, flujo=[np.clip(np.round(q), -120, 120).astype(int).ravel().tolist() for q in (ve, vn)],
         hora=ahora.isoformat(timespec="seconds"), imagen=imgs[-1][0].isoformat(),
@@ -161,8 +188,28 @@ def analizar(ahora, con_pronostico=None):
                     if q not in ("m", "dist")} for s in sts],
         rayos=[[round(float(a), 1), round(float(b), 3), round(float(c), 3)]
                for a, b, c in rayos[np.argsort(rayos[:, 0])][:500]],
-        pronostico=con_pronostico)
-    return estado, finas
+        pronostico=con_pronostico, inamhi=adv, inamhi_ok=adv_ok, aeropuerto=aer,
+        rayos_hist=hist, rayos_inicio=ini, rayos_hasta=ahora.isoformat(timespec="seconds"))
+    local = imgs[-1][0].astimezone(EC)
+    futuras = proyectar(imgs, finas[imgs[-1][0]], ve, vn, local.hour + local.minute / 60)
+    return estado, finas, futuras
+
+
+def otras_fuentes(ahora, previo):
+    """INAMHI y aeropuerto. Si una no responde se conserva lo ultimo que siga vigente."""
+    previo = previo or {}
+    try:
+        adv, adv_ok = fuentes.inamhi(ahora, LUGARES), True
+    except Exception as e:
+        print("INAMHI no disponible:", repr(e))
+        adv_ok = False
+        adv = {k: a for k, a in (previo.get("inamhi") or {}).items() if datetime.fromisoformat(a["fin"]) > ahora}
+    try:
+        aer = fuentes.aeropuerto(ahora)
+    except Exception as e:
+        print("aeropuerto no disponible:", repr(e))
+        aer = None
+    return adv, adv_ok, aer
 
 
 def codigo(f):
@@ -188,6 +235,15 @@ def decidir_avisos(estado, previo, ahora):
             if m["calma"] >= 6:  # una hora sin tormenta: la siguiente vuelve a avisar
                 m = {"nivel": 0, "hora": None, "calma": 0}
         mem[k] = m
+    vistas = dict((previo or {}).get("inamhi_avisadas") or {})
+    for k, a in (estado.get("inamhi") or {}).items():
+        clave = f"{a['fin']}|{a['nivel']}"
+        if a["nivel"] >= 2 and vistas.get(k) != clave:
+            f = lambda q: datetime.fromisoformat(q).astimezone(EC)
+            envios.append(dict(tipo="inamhi", lugar=k, nivel=2, titulo=f"INAMHI: advertencia {a['grado'].lower()}",
+                               texto=f"{a['evento']}. Vigente del {f(a['ini']):%d/%m %H:%M} al {f(a['fin']):%d/%m %H:%M}."))
+        vistas[k] = clave
+    estado["inamhi_avisadas"] = vistas
     local = ahora.astimezone(EC)
     dia = (previo or {}).get("resumen")
     if estado.get("pronostico") and local.hour in (6, 7, 8) and dia != f"{local:%Y-%m-%d}":
@@ -218,7 +274,7 @@ def revisar():
             pron, hp = pronostico(), ahora.isoformat(timespec="seconds")
         except Exception as e:
             print("pronostico no disponible:", repr(e))
-    estado, finas = analizar(ahora, pron)
+    estado, finas, futuras = analizar(ahora, pron, previo)
     estado["hora_pron"] = hp
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
@@ -230,8 +286,12 @@ def revisar():
     viejos = {k: v for k, v in ((previo or {}).get("flujos") or {}).items() if k in estado["cuadros"]}
     f = codigo(estado.pop("flujo"))
     estado["flujos"] = {**{k: f for k in nuevos}, **viejos, max(nuevos): f}
+    ultimo = max(nuevos)
+    estado["proyeccion"] = [f"{ultimo}p{n + 1}" for n in range(len(futuras))]
+    with ThreadPoolExecutor(3) as ex:
+        proy = [base64.b64encode(x).decode() for x in ex.map(imagen_webp, futuras)]
     api("/api/vigia/publicar", dict(
-        estado=estado,
+        estado=estado, proyeccion={ultimo: proy} if proy else {},
         cuadros={k: base64.b64encode(imagen_webp(im)).decode() for k, im in nuevos.items() if k not in tienen}))
     print(f"{ahora.astimezone(EC):%H:%M}", "tormentas:", len(estado["tormentas"]),
           {k: e["nivel"] for k, e in estado["lugares"].items()})
@@ -244,10 +304,13 @@ def revisar():
                 lote.append(dict(id=u["id"], tipo="tormenta"))
             if u.get("resumen") and any(e["tipo"] == "resumen" and e["lugar"] in suyos for e in envios):
                 lote.append(dict(id=u["id"], tipo="resumen"))
+            if any(e["tipo"] == "inamhi" and e["lugar"] in suyos for e in envios):
+                lote.append(dict(id=u["id"], tipo="inamhi"))
         lugares = {k: {q: e[q] for q in ("tipo", "nivel", "nombre", "titulo", "texto")} for k, e in estado["lugares"].items()}
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
+        inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

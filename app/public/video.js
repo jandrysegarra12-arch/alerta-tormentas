@@ -63,11 +63,12 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
     g.drawImage(base, 0, 0); g.drawImage(gc, R.x, R.y); g.drawImage(lineas, 0, 0);
     const futuro = t > cielo.ultimo + 30000;
     if (Math.abs(t - cielo.ultimo) < 420000) {
-      g.fillStyle = "#ffe14d"; g.strokeStyle = "#2a1c00"; g.lineWidth = 1.5;
-      for (const [, la, lo] of estado.rayos) {
+      for (const [m, la, lo] of estado.rayos) {
         const x = X(lo), y = Y(la);
         if (x < 0 || x > w || y < R.y + 12 || y > R.y + R.h - 12) continue;
-        g.beginPath(); g.moveTo(x + 3, y - 11); g.lineTo(x - 6, y + 2); g.lineTo(x, y + 2); g.lineTo(x - 3, y + 11); g.lineTo(x + 7, y - 3); g.lineTo(x + 1, y - 3); g.closePath(); g.stroke(); g.fill();
+        const v = 1 - 0.6 * Math.min(1, m / 12), d = g.createRadialGradient(x, y, 0, x, y, 20);
+        d.addColorStop(0, `rgba(255,255,255,${v})`); d.addColorStop(0.14, `rgba(255,232,140,${0.9 * v})`); d.addColorStop(1, "rgba(255,170,50,0)");
+        g.fillStyle = d; g.fillRect(x - 20, y - 20, 40, 40);
       }
     }
     g.textBaseline = "alphabetic"; g.textAlign = "left";
@@ -85,7 +86,7 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
       g.fillStyle = "#9aa1a6"; g.font = "500 22px Barlow"; g.fillText(a, x, yy);
       g.fillStyle = "#f2f3f1"; g.font = "600 32px Barlow"; g.fillText(v, x, yy + 34);
     });
-    g.fillStyle = "#7d858b"; g.font = "500 19px Barlow"; g.fillText("GOES-19 (NOAA) y Open-Meteo. Estimación automática.", 36, h - 26);
+    g.fillStyle = "#7d858b"; g.font = "500 19px Barlow"; g.fillText("GOES-19 (NOAA), INAMHI y Open-Meteo. Estimación automática.", 36, h - 26);
   }
 
   const total = Math.round(Math.min(14, Math.max(5, (hasta - desde) / 60000 / 13)) * fps), pausa = Math.round(1.6 * fps);

@@ -30,6 +30,9 @@ class Cielo {
     this.cuadros = estado.cuadros.map((clave) => antes.get(clave) || { clave, t: hora(clave), imagen: null, flujo: this.leerFlujo(estado.flujos?.[clave]) });
     this.inicio = this.cuadros[0].t;
     this.ultimo = this.cuadros.at(-1).t;
+    // imagenes proyectadas: siguen a la ultima observada y se mueven con el mismo campo
+    const u = this.cuadros.at(-1);
+    (estado.proyeccion || []).forEach((clave, i) => this.cuadros.push(antes.get(clave) || { clave, t: u.t + (i + 1) * 600000, imagen: null, flujo: u.flujo }));
   }
 
   leerFlujo(texto) {
@@ -99,9 +102,11 @@ void main() {
 }`;
 const PLANO = COMUN + `
 void main() {
-  float t = temp(vUv);
-  // relieve suave: luz desde el noroeste
-  float r = temp(vUv - vec2(0.0022, 0.0022)) - temp(vUv + vec2(0.0022, 0.0022));
+  // promedio de cuatro puntos: borra los cuadritos de la compresion. Los mismos puntos dan el relieve (luz del noroeste)
+  const vec2 p = vec2(0.0016, 0.0);
+  float no = temp(vUv - p.xx), se = temp(vUv + p.xx), ne = temp(vUv + vec2(p.x, -p.x)), so = temp(vUv + vec2(-p.x, p.x)), c0 = temp(vUv);
+  float borroso = (no + se + ne + so) * 0.25, t = mix(c0, borroso * 0.8 + c0 * 0.2, smoothstep(-35.0, -48.0, borroso));
+  float r = (no - se) * 1.35;
   vec4 c = color(t);
   c.rgb *= clamp(1.0 + r * 0.013, 0.80, 1.10);
   c.a *= borde(vUv);
@@ -136,11 +141,16 @@ precision highp float;
 uniform sampler2D uT, uL, uN;
 uniform vec2 uHaciaCamara;
 uniform float uTiempo, uPaso, uAlto;
+uniform vec3 uCamara;  // km este, km sur, km de altura
 uniform vec3 uRayo;  // km este, km sur, brillo
 varying vec2 vPos, vKm;
 void main() {
   float d = length(vKm), lejos = 1.0 - smoothstep(58.0, 78.0, d);
-  vec4 m = texture2D(uT, vPos);
+  // cada pixel toma la muestra un poco mas arriba o abajo sobre su linea de vision: sin rayas entre capas
+  float azar = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5, alto = uAlto;
+  vec2 pos = vPos;
+  if (uAlto > 4.2) { alto = max(4.21, uAlto + azar * uPaso * 0.86); pos += (uCamara.xy - vKm) / max(uCamara.z - uAlto * 0.55, 1.0) * (alto - uAlto) * 0.55 / 160.0; }
+  vec4 m = texture2D(uT, pos);
   float t = m.r * 105.0 - 90.0, n = m.g;
   float profunda = smoothstep(-34.0, -52.0, t);
   // corte frente a la camara, para que la ciudad siempre se vea
@@ -155,13 +165,13 @@ void main() {
   } else {
     float comun = (1.0 - profunda) * smoothstep(8.0, -4.0, t);  // nube normal: baja y suelta
     float tope = clamp((20.0 - t) / 6.2, 0.0, 16.5) + 2.6 * comun;
-    float cuerpo = smoothstep(0.0, 2.2, tope - uAlto + (n - mix(0.52, 0.66, profunda)) * 10.0) * smoothstep(3.6, 5.4, uAlto + (n - 0.5) * 2.4);
+    float cuerpo = smoothstep(0.0, 2.2, tope - alto + (n - mix(0.52, 0.66, profunda)) * 10.0) * smoothstep(3.6, 5.4, alto + (n - 0.5) * 2.4);
     // la tormenta tiene la base oscura; la nube comun es clara y mas transparente
-    float luz = clamp(mix(mix(0.74, 0.20, profunda), 0.98, smoothstep(3.8, max(tope - 1.0, 7.5), uAlto + (n - 0.5) * 4.0)) + (n - m.b) * 1.9, 0.14, 1.10);
+    float luz = clamp(mix(mix(0.74, 0.20, profunda), 0.98, smoothstep(3.8, max(tope - 1.0, 7.5), alto + (n - 0.5) * 4.0)) + (n - m.b) * 1.9, 0.14, 1.10);
     rgb = mix(vec3(0.93, 0.95, 0.98), texture2D(uL, vec2(clamp(m.r, 0.002, 0.998), 0.5)).rgb, 0.34 * smoothstep(-50.0, -62.0, t)) * luz;
     a = 0.62 * uPaso * cuerpo * max(profunda, 0.75 * smoothstep(8.0, -10.0, t));
     vec2 q = vKm - uRayo.xy;
-    rgb += vec3(0.85, 0.88, 1.0) * uRayo.z * exp(-dot(q, q) / 55.0) * (1.2 - uAlto / 20.0);
+    rgb += vec3(0.85, 0.88, 1.0) * uRayo.z * exp(-dot(q, q) / 55.0) * (1.2 - alto / 20.0);
   }
   a = min(a, 1.0) * lejos * corte;
   gl_FragColor = vec4(min(rgb, 1.0) * a, a);
@@ -278,7 +288,7 @@ class Pintor {
     gl.enableVertexAttribArray(v.pos); gl.vertexAttribPointer(v.pos, 2, gl.FLOAT, false, 0, 0);
     const x = (q) => caja[0] + (caja[2] - caja[0]) * q, y = (q) => caja[1] + (caja[3] - caja[1]) * q;
     gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4f(u.uCaja, x(uv[0]), y(uv[1]), x(uv[2]), y(uv[3])); gl.uniform2f(u.uLado, 160, 160);
-    gl.uniform2fv(u.uHaciaCamara, o.haciaCamara); gl.uniform1f(u.uTiempo, o.tiempo); gl.uniform1f(u.uPaso, 20 / o.capas);
+    gl.uniform2fv(u.uHaciaCamara, o.haciaCamara); gl.uniform1f(u.uTiempo, o.tiempo); gl.uniform1f(u.uPaso, 20 / o.capas); gl.uniform3fv(u.uCamara, o.camara);
     gl.uniform3f(u.uRayo, (o.rayo[0] - o.centro[0]) * km[0], (o.rayo[1] - o.centro[1]) * km[1], o.rayo[2]);
     const capa = (h) => { gl.uniform1f(u.uAlto, h); gl.uniform1f(u.uZ, h * o.escalaZ); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     capa(0);

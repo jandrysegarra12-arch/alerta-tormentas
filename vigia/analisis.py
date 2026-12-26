@@ -240,6 +240,8 @@ def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
                 eta = r["eta"] = max(5, int(round((eta - edad) / 5) * 5))
         if eta == 0:
             r["mmh"] = round(float(mm_hora(aqui)), 1)
+            if rayos_ok and r["rayos15"] == 0:
+                r["mmh"] = min(r["mmh"], 6.0)  # sin rayos a 15 km es la parte extendida de la nube: llueve, pero no fuerte
             r["nivel"] = 3 if (r["rayos15"] or r["rayos30"] >= 3 or aqui <= -60) else 2
             if rayos_ok and r["rayos30"] == 0 and aqui > UMBRAL:
                 # solo el borde de la nube y sin rayos: resto de tormenta, no lluvia fuerte

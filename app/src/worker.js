@@ -67,6 +67,13 @@ function componerResumen(claves, resumen) {
   if (r.length < 2) return r[0] && { titulo: r[0].titulo, texto: r[0].texto, nivel: 0 };
   return { titulo: "Pronóstico de lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
 }
+// Una advertencia suele cubrir varias ciudades: se manda la mas grave una sola vez.
+export function componerInamhi(claves, adv) {
+  const l = claves.map((k) => adv[k]).filter(Boolean);
+  if (!l.length) return null;
+  const a = l.sort((x, y) => y.nivel - x.nivel)[0];
+  return { titulo: a.titulo, texto: a.texto, nivel: 2 };
+}
 const ciudades = (s) => (Array.isArray(s.lugares) ? s.lugares : [s.lugar]);
 
 // `hacer` recibe lo guardado de la persona y devuelve el aviso (o nada).
@@ -114,6 +121,14 @@ async function autorizado(req, env) {
   return !!env.CLAVE_VIGIA && d === 0;
 }
 
+function parte(b, n) {
+  if (!b) return null;
+  const v = new DataView(b);
+  let i = 24;
+  for (let k = 0; k < n; k++) i += v.getUint32(k * 4);
+  return v.getUint32(n * 4) ? b.slice(i, i + v.getUint32(n * 4)) : null;
+}
+
 async function rutas(req, env) {
   const { pathname: r } = new URL(req.url);
   if (req.method === "GET") {
@@ -122,9 +137,9 @@ async function rutas(req, env) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
-    const c = r.match(/^\/api\/cuadro\/(\d{12})\.webp$/);
+    const c = r.match(/^\/api\/cuadro\/(\d{12})(?:p([1-6]))?\.webp$/);
     if (c) {
-      const im = await env.DATOS.get("img:" + c[1], "arrayBuffer");
+      const im = c[2] ? parte(await env.DATOS.get("proy:" + c[1], "arrayBuffer"), c[2] - 1) : await env.DATOS.get("img:" + c[1], "arrayBuffer");
       return im ? new Response(im, { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400, immutable" } }) : json({ error: "no existe" }, 404);
     }
   }
@@ -145,12 +160,18 @@ async function rutas(req, env) {
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
       for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 28800 });
+      // las proyecciones van juntas en un solo registro: [6 tamaños de 4 bytes][imagenes]
+      for (const [k, l] of Object.entries(d.proyeccion || {})) {
+        const im = l.slice(0, 6).map(deB64), cab = new DataView(new ArrayBuffer(24));
+        im.forEach((x, i) => cab.setUint32(i * 4, x.length));
+        await env.DATOS.put("proy:" + k, unir(new Uint8Array(cab.buffer), ...im), { expirationTtl: 7200 });
+      }
       await env.DATOS.put("estado", JSON.stringify(d.estado));
       return json({ ok: true });
     }
     if (r.endsWith("/enviar")) {
       const d = await cuerpoJson(req, 4e4);
-      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen) };
+      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
       return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, hacer[x.tipo]).catch((e) => "error " + e.message))));
     }
   }
