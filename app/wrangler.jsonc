@@ -5,6 +5,6 @@
   "assets": { "directory": "./public" },
   "kv_namespaces": [{ "binding": "DATOS" }],
   "triggers": { "crons": ["3-59/10 * * * *"] },
-  "vars": { "ORIGEN": "https://alerta-tormentas.eloro-ec.workers.dev" },
+  "vars": { "ORIGEN": "https://alerta-tormentas.eloro-ec.workers.dev", "GITHUB_REPO": "jandrysegarra12-arch/alerta-tormentas" },
   "observability": { "enabled": true }
 }
