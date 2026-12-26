@@ -107,50 +107,63 @@ void main() {
   c.a *= borde(vUv);
   gl_FragColor = vec4(min(c.rgb, 1.0) * c.a, c.a);
 }`;
-const VOLUMEN = COMUN + `
-uniform vec2 uCentro, uHaciaCamara;
-uniform float uTiempo, uPaso;
-uniform vec3 uRayo;
-float alto;
-// cumulos: casi iguales en todas las alturas, para que las capas formen torres y no vetas
+// Vista 3D, paso 1: temperatura y relieve de la nube en una textura pequeña, una sola vez por cuadro
+const MAPA3D = COMUN + `
+uniform vec2 uCentro;
+uniform float uTiempo;
 float bulto(vec2 km) {
-  float g = texture2D(uN, km / 74.0 + vec2(uTiempo * 0.0012, alto * 0.0016)).r;
-  float m = texture2D(uN, km / 31.0 - vec2(alto * 0.0030, uTiempo * 0.0018)).r;
-  return g * 0.62 + m * 0.38;
+  return texture2D(uN, km / 74.0 + vec2(uTiempo * 0.0012, 0.0)).r * 0.62 + texture2D(uN, km / 31.0 - vec2(0.0, uTiempo * 0.0018)).r * 0.38;
 }
 void main() {
-  // desfase por pixel: disimula el salto entre una capa y la siguiente
-  float azar = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  alto = vH < 4.2 ? vH : max(vH + (azar - 0.5) * 0.7 * uPaso, 4.2);
   vec2 km = (vUv - uCentro) * uKm;
-  float d = length(km);
-  if (d > 78.0) discard;
-  float t = temp(vUv);
+  gl_FragColor = vec4((temp(vUv) + 90.0) / 105.0, bulto(km), bulto(km + vec2(1.7, 1.7)), 1.0);
+}`;
+// paso 2: cada capa lee esa textura una vez
+const VERTICE_CAPA = `
+attribute vec2 aPos;
+uniform mat4 uM;
+uniform vec4 uCaja;
+uniform float uZ;
+uniform vec2 uLado;
+varying vec2 vPos, vKm;
+void main() {
+  vPos = aPos;
+  vKm = (aPos - 0.5) * uLado;
+  gl_Position = uM * vec4(mix(uCaja.xy, uCaja.zw, aPos), uZ, 1.0);
+}`;
+const CAPA = `
+precision highp float;
+uniform sampler2D uT, uL, uN;
+uniform vec2 uHaciaCamara;
+uniform float uTiempo, uPaso, uAlto;
+uniform vec3 uRayo;  // km este, km sur, brillo
+varying vec2 vPos, vKm;
+void main() {
+  float d = length(vKm), lejos = 1.0 - smoothstep(58.0, 78.0, d);
+  vec4 m = texture2D(uT, vPos);
+  float t = m.r * 105.0 - 90.0, n = m.g;
   float profunda = smoothstep(-34.0, -52.0, t);
-  if (profunda < 0.01) discard;
-  float n = bulto(km);
-  float tope = clamp((20.0 - t) / 6.2, 0.0, 16.5);
-  float lejos = 1.0 - smoothstep(58.0, 78.0, d);
   // corte frente a la camara, para que la ciudad siempre se vea
-  float al = dot(km, uHaciaCamara), la = length(km - al * uHaciaCamara);
+  float al = dot(vKm, uHaciaCamara), la = length(vKm - al * uHaciaCamara);
   float corte = 1.0 - 0.93 * smoothstep(-4.0, 3.0, al) * (1.0 - smoothstep(8.0 + al * 0.28, 15.0 + al * 0.38, la));
   vec3 rgb; float a;
-  if (alto < 0.05) {                         // sombra en el suelo
+  if (uAlto < 0.05) {                         // sombra en el suelo
     rgb = vec3(0.02, 0.03, 0.06); a = 0.46 * smoothstep(-46.0, -60.0, t) * (1.0 - 0.8 * exp(-d * d / 42.0)); corte = 1.0;
-  } else if (alto < 4.2) {                   // cortina de lluvia
-    float hilo = texture2D(uN, km / 9.0 + vec2(alto * 0.012 + uTiempo * 0.03, 0.0)).r;
+  } else if (uAlto < 4.2) {                   // cortina de lluvia
+    float hilo = texture2D(uN, vKm / 9.0 + vec2(uAlto * 0.012 + uTiempo * 0.03, 0.0)).r;
     rgb = vec3(0.56, 0.68, 0.82); a = 0.30 * uPaso * smoothstep(-53.0, -64.0, t) * smoothstep(0.42, 0.80, hilo) * (1.0 - 0.75 * exp(-d * d / 60.0)); corte = max(corte, 0.22);
   } else {
-    float n2 = bulto(km + vec2(1.7, 1.7));
-    float cuerpo = smoothstep(0.0, 2.2, tope - alto + (n - 0.66) * 10.0) * smoothstep(3.6, 5.4, alto + (n - 0.5) * 2.4);
-    float luz = clamp(mix(0.20, 0.98, smoothstep(3.8, max(tope - 1.0, 7.5), alto + (n - 0.5) * 4.0)) + (n - n2) * 1.9, 0.14, 1.10);
-    vec3 fuerte = color(t).rgb;
-    rgb = mix(vec3(0.93, 0.95, 0.98), fuerte, 0.34 * smoothstep(-50.0, -62.0, t)) * luz;
-    a = 0.62 * uPaso * cuerpo * profunda;
-    vec2 q = (vUv - uRayo.xy) * uKm;
-    rgb += vec3(0.85, 0.88, 1.0) * uRayo.z * exp(-dot(q, q) / 55.0) * (1.2 - alto / 20.0);
+    float comun = (1.0 - profunda) * smoothstep(8.0, -4.0, t);  // nube normal: baja y suelta
+    float tope = clamp((20.0 - t) / 6.2, 0.0, 16.5) + 2.6 * comun;
+    float cuerpo = smoothstep(0.0, 2.2, tope - uAlto + (n - mix(0.52, 0.66, profunda)) * 10.0) * smoothstep(3.6, 5.4, uAlto + (n - 0.5) * 2.4);
+    // la tormenta tiene la base oscura; la nube comun es clara y mas transparente
+    float luz = clamp(mix(mix(0.74, 0.20, profunda), 0.98, smoothstep(3.8, max(tope - 1.0, 7.5), uAlto + (n - 0.5) * 4.0)) + (n - m.b) * 1.9, 0.14, 1.10);
+    rgb = mix(vec3(0.93, 0.95, 0.98), texture2D(uL, vec2(clamp(m.r, 0.002, 0.998), 0.5)).rgb, 0.34 * smoothstep(-50.0, -62.0, t)) * luz;
+    a = 0.62 * uPaso * cuerpo * max(profunda, 0.75 * smoothstep(8.0, -10.0, t));
+    vec2 q = vKm - uRayo.xy;
+    rgb += vec3(0.85, 0.88, 1.0) * uRayo.z * exp(-dot(q, q) / 55.0) * (1.2 - uAlto / 20.0);
   }
-  a *= lejos * corte;
+  a = min(a, 1.0) * lejos * corte;
   gl_FragColor = vec4(min(rgb, 1.0) * a, a);
 }`;
 
@@ -158,8 +171,7 @@ void main() {
 class Pintor {
   constructor(gl, cielo) {
     this.gl = gl; this.cielo = cielo; this.texturas = new Map();
-    this.planas = this.programa(VERTICE, PLANO);
-    this.volumen = null;
+    this.planas = null; this.volumen = null;
     this.vertices = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -231,24 +243,43 @@ class Pintor {
 
   // caja: donde cae toda la zona en el destino [x0, y0 (norte), x1, y1 (sur)]
   plano(m, caja, t) {
+    this.planas ||= this.programa(VERTICE, PLANO);
     if (!this.preparar(this.planas, m, t)) return;
     const gl = this.gl, u = this.planas.u;
     gl.uniform4fv(u.uCaja, caja); gl.uniform4f(u.uUv, 0, 0, 1, 1); gl.uniform1f(u.uZ, 0); gl.uniform1f(u.uAlto, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
+  // o.ancho, o.alto: tamaño del lienzo propio de la vista 3D
   tresD(m, caja, t, o) {
+    const gl = this.gl, LADO = 176;
     if (!this.volumen) {
-      this.volumen = this.programa(VERTICE, VOLUMEN);
+      this.mapa3D = this.programa(VERTICE, MAPA3D); this.volumen = this.programa(VERTICE_CAPA, CAPA);
       this.ruido = this.textura(256, 256, ruidoNube(256), true);
+      this.previa = this.textura(LADO, LADO, null);
+      this.marco = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.marco);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.previa, 0);
     }
-    if (!this.preparar(this.volumen, m, t)) return;
-    const gl = this.gl, u = this.volumen.u, km = this.kilometros(), r = [80 / km[0], 80 / km[1]];
+    const km = this.kilometros(), r = [80 / km[0], 80 / km[1]];
     const uv = [o.centro[0] - r[0], o.centro[1] - r[1], o.centro[0] + r[0], o.centro[1] + r[1]];
-    const x = (v) => caja[0] + (caja[2] - caja[0]) * v, y = (v) => caja[1] + (caja[3] - caja[1]) * v;
-    gl.uniform4f(u.uCaja, x(uv[0]), y(uv[1]), x(uv[2]), y(uv[3])); gl.uniform4fv(u.uUv, uv);
-    gl.uniform2fv(u.uCentro, o.centro); gl.uniform2fv(u.uHaciaCamara, o.haciaCamara);
-    gl.uniform1f(u.uTiempo, o.tiempo); gl.uniform1f(u.uPaso, 20 / o.capas); gl.uniform3fv(u.uRayo, o.rayo);
+    if (!this.preparar(this.mapa3D, [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1], t)) return;
+    let u = this.mapa3D.u;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.marco); gl.viewport(0, 0, LADO, LADO); gl.disable(gl.BLEND);
+    gl.uniform4f(u.uCaja, 0, 0, 1, 1); gl.uniform4fv(u.uUv, uv); gl.uniform1f(u.uZ, 0);
+    gl.uniform2fv(u.uCentro, o.centro); gl.uniform1f(u.uTiempo, o.tiempo);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, o.ancho, o.alto); gl.enable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const v = this.volumen; u = v.u;
+    gl.useProgram(v.p);
+    [[this.previa, u.uT], [this.color, u.uL], [this.ruido, u.uN]].forEach(([x, q], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(q, i); });
+    gl.enableVertexAttribArray(v.pos); gl.vertexAttribPointer(v.pos, 2, gl.FLOAT, false, 0, 0);
+    const x = (q) => caja[0] + (caja[2] - caja[0]) * q, y = (q) => caja[1] + (caja[3] - caja[1]) * q;
+    gl.uniformMatrix4fv(u.uM, false, m); gl.uniform4f(u.uCaja, x(uv[0]), y(uv[1]), x(uv[2]), y(uv[3])); gl.uniform2f(u.uLado, 160, 160);
+    gl.uniform2fv(u.uHaciaCamara, o.haciaCamara); gl.uniform1f(u.uTiempo, o.tiempo); gl.uniform1f(u.uPaso, 20 / o.capas);
+    gl.uniform3f(u.uRayo, (o.rayo[0] - o.centro[0]) * km[0], (o.rayo[1] - o.centro[1]) * km[1], o.rayo[2]);
     const capa = (h) => { gl.uniform1f(u.uAlto, h); gl.uniform1f(u.uZ, h * o.escalaZ); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     capa(0);
     for (let i = 0; i < o.capas; i++) capa(0.3 + (i / (o.capas - 1)) * 17.2);

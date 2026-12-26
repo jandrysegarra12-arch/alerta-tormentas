@@ -9,7 +9,7 @@ def qk(la,lo,z=9):
     n=2**z; x=int((lo+180)/360*n); y=int((1-math.asinh(math.tan(math.radians(la)))/math.pi)/2*n)
     return "".join(str(((x>>i)&1)+2*((y>>i)&1)) for i in range(z-1,-1,-1))
 idx=urllib.request.urlopen("https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv",timeout=60).read().decode()
-R=1900 # m
+R=480 # m: solo el centro, que es lo que se dibuja
 need={}
 for k,(n,la,lo) in LUGARES.items():
     d=R/111000

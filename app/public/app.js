@@ -63,11 +63,13 @@ const esProyeccion = () => ahoraT > cielo.ultimo + 30000;
 function ponerTiempo(t, deBarra) {
   ahoraT = Math.max(t0, Math.min(t1, t));
   if (!deBarra) $("barra").value = (ahoraT - t0) / MIN;
-  $("horaImg").textContent = hhmm(ahoraT);
-  $("tipoImg").textContent = esProyeccion() ? "Proyección" : cielo.ultimo - ahoraT < 30000 ? "Última imagen" : "Observado";
+  const hora = hhmm(ahoraT);
+  if ($("horaImg").textContent !== hora) $("horaImg").textContent = hora;
+  const tipo = esProyeccion() ? "Proyección" : cielo.ultimo - ahoraT < 30000 ? "Última imagen" : "Observado";
+  if ($("tipoImg").textContent !== tipo) $("tipoImg").textContent = tipo;
   const enVivo = Math.abs(ahoraT - cielo.ultimo) < 6 * MIN;
   if (enVivo !== ponerTiempo.vivo && listo) { ponerTiempo.vivo = enVivo; verRayos(enVivo); }
-  mapa.triggerRepaint();
+  if (vista === "volumen") nubeSucia = true; else mapa.triggerRepaint();
 }
 const verRayos = (v) => { mapa.setLayoutProperty("rayos", "visibility", v && vista === "satelite" ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
@@ -77,7 +79,7 @@ function avanzar(ahora) {
   const dt = Math.min(ahora - marcaReloj, 60); marcaReloj = ahora;
   let t = ahoraT + dt * 13 * 60; // 13 minutos reales por segundo
   if (ahoraT >= t1) { avanzar.pausa = (avanzar.pausa || 0) + dt; t = avanzar.pausa > 900 ? ((avanzar.pausa = 0), t0) : t1; }
-  ponerTiempo(t); medir(dt);
+  ponerTiempo(t); if (vista === "satelite") medir(dt);
   requestAnimationFrame(avanzar);
 }
 $("barra").oninput = (e) => { parar(); cielo.cargar(t0, t1).catch(() => {}); ponerTiempo(t0 + e.target.value * MIN, true); };
@@ -92,14 +94,19 @@ $("play").onclick = async () => {
   marcaReloj = performance.now(); requestAnimationFrame(avanzar);
 };
 // si el celular no alcanza a dibujar fluido, se baja el detalle solo
-let capas3D = innerWidth < 900 ? 20 : 30, lentos = 0;
+let capas3D = innerWidth < 900 ? 18 : 28, escala3D = innerWidth < 900 ? 0.8 : 1, lentos = 0, lentosMapa = 0;
 function medir(dt) {
+  if (dt > 250) return; // la app estuvo en pausa
+  if (vista === "volumen" && mapa.isMoving()) { if (dt > 34) lentosMapa++; return; }
   lentos = dt > 34 ? lentos + 1 : Math.max(0, lentos - 0.5);
-  if (lentos < 12) return;
+  if (lentos < 10) return;
   lentos = 0;
-  if (vista === "volumen" && capas3D > 10) capas3D -= 4;
-  else if (mapa.getPixelRatio() > 1) mapa.setPixelRatio(Math.max(1, mapa.getPixelRatio() - 0.5));
+  if (vista === "satelite") bajarMapa();
+  else if (escala3D > 0.45) escala3D = Math.max(0.45, escala3D * 0.75);
+  else if (capas3D > 10) capas3D -= 4;
 }
+const bajarMapa = () => { if (mapa.getPixelRatio() > 1) mapa.setPixelRatio(Math.max(1, mapa.getPixelRatio() - 0.5)); };
+mapa.on("moveend", () => { if (lentosMapa > 8) bajarMapa(); lentosMapa = 0; });
 
 /* ---------- capas de nubes ---------- */
 const merc = (lo, la) => maplibregl.MercatorCoordinate.fromLngLat([lo, la]);
@@ -109,14 +116,39 @@ const matriz = (a) => a?.defaultProjectionData?.mainMatrix || a;
 const capaPlana = { id: "nubes", type: "custom", renderingMode: "2d",
   onAdd: (_, gl) => { pintor = new Pintor(gl, cielo); },
   render: (gl, a) => { if (vista === "satelite" && estado) pintor.plano(matriz(a), cajaZona(), ahoraT); } };
+/* La nube 3D va en un lienzo propio, encima del mapa y con menos resolucion: al animarla no se vuelven a dibujar
+   ni el mapa ni los edificios. Esta capa solo entrega la camara y, si se mueve, dibuja la nube en el mismo cuadro. */
+let camara = null, nubeSucia = false, pintor3D = null, ultima3D = 0, girando = false, antes3D = 0;
+const lienzo3D = document.createElement("canvas"), OP3D = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false };
+lienzo3D.id = "nube3D";
+mapa.getCanvas().after(lienzo3D);
+lienzo3D.addEventListener("webglcontextlost", (e) => { e.preventDefault(); pintor3D = null; });
+lienzo3D.addEventListener("webglcontextrestored", () => { nubeSucia = true; });
 const capaVolumen = { id: "volumen", type: "custom", renderingMode: "2d",
-  render: (gl, a) => {
-    if (vista !== "volumen" || !estado) return;
-    const c = cajaZona(), [, la, lo] = LUGARES[lugar], m = merc(lo, la), b = (mapa.getBearing() * Math.PI) / 180, ya = performance.now();
-    relampago(ya);
-    pintor.tresD(matriz(a), c, ahoraT, { centro: [(m.x - c[0]) / (c[2] - c[0]), (m.y - c[1]) / (c[3] - c[1])], haciaCamara: [-Math.sin(b), Math.cos(b)],
-      tiempo: andando || !QUIETO ? ya / 1000 : 0, capas: capas3D, escalaZ: 0.55 / (40075 * Math.cos((la * Math.PI) / 180)), rayo: [destello.x, destello.y, destello.f] });
-  } };
+  render: (_, a) => { if (vista === "volumen") { camara = Array.from(matriz(a)); dibujar3D(performance.now()); } } };
+function dibujar3D(ya) {
+  if (!estado || !camara) return;
+  const gl = lienzo3D.getContext("webgl2", OP3D) || lienzo3D.getContext("webgl", OP3D);
+  if (!gl || gl.isContextLost()) return;
+  pintor3D ||= new Pintor(gl, cielo);
+  const w = Math.round(lienzo3D.clientWidth * escala3D), h = Math.round(lienzo3D.clientHeight * escala3D);
+  if (lienzo3D.width !== w || lienzo3D.height !== h) { lienzo3D.width = w; lienzo3D.height = h; }
+  const c = cajaZona(), [, la, lo] = LUGARES[lugar], m = merc(lo, la), b = (mapa.getBearing() * Math.PI) / 180;
+  relampago(ya);
+  pintor3D.tresD(camara, c, ahoraT, { ancho: w, alto: h, centro: [(m.x - c[0]) / (c[2] - c[0]), (m.y - c[1]) / (c[3] - c[1])], haciaCamara: [-Math.sin(b), Math.cos(b)],
+    tiempo: andando || !QUIETO ? (ya / 1000) % 36000 : 0, capas: capas3D, escalaZ: 0.55 / (40075 * Math.cos((la * Math.PI) / 180)), rayo: [destello.x, destello.y, destello.f] });
+  nubeSucia = false; ultima3D = ya;
+}
+// en reposo basta con 30 cuadros por segundo; al reproducir, todos los que de la pantalla
+function girar(ya) {
+  if (vista !== "volumen") { girando = false; return; }
+  requestAnimationFrame(girar);
+  const dt = ya - antes3D; antes3D = ya;
+  if (document.hidden || !$("velo").hidden) return;
+  medir(dt);
+  if (mapa.isMoving()) return; // lo dibuja el mapa
+  if (nubeSucia || (!QUIETO && ya - ultima3D > 30)) dibujar3D(ya);
+}
 // los relampagos aparecen donde el satelite registro rayos de verdad
 function relampago(ya) {
   const [s, o, n, e] = cielo.zona, [, la0, lo0] = LUGARES[lugar];
@@ -128,9 +160,6 @@ function relampago(ya) {
   const d = ya - (destello.ini || -1e9);
   destello.f = d < 420 ? 1.5 * Math.exp(-d / 110) * (d > 90 && d < 140 ? 0.25 : 1) : 0;
 }
-// en 3D la lluvia y las nubes tienen vida propia; se redibuja 30 veces por segundo y solo si se esta viendo
-setInterval(() => { if (vista === "volumen" && !andando && !document.hidden && !QUIETO && $("velo").hidden) mapa.triggerRepaint(); }, 33);
-
 function dibujoRayo() {
   const c = document.createElement("canvas"), g = c.getContext("2d");
   c.width = c.height = 40;
@@ -167,7 +196,7 @@ function pintarMarcas() {
   if (vista === "volumen") {
     for (const k of enMaqueta()) {
       const e = estado?.lugares?.[k], f = e && e.tipo !== "nada";
-      const txt = !e ? "" : e.tipo === "aqui" ? "Tormenta en curso" : e.tipo === "viene" ? `Llegada ${hhmm(Date.parse(estado.hora) + e.eta * MIN)}` : "Sin tormenta";
+      const txt = !e ? "" : e.tipo === "aqui" ? "Tormenta en curso" : e.tipo === "viene" ? `Llegada ${hhmm(Date.parse(estado.hora) + e.eta * MIN)}` : condicion(k);
       marca(`<div class="asta${f ? " aviso" : ""}"><div>${LUGARES[k][0]}<small>${txt}</small></div></div>`, LUGARES[k][1], LUGARES[k][2], "bottom", [0, -6]);
     }
     return;
@@ -213,7 +242,6 @@ async function ponerMaqueta() {
   await Promise.all(l.map(async (k) => {
     const d = await (await fetch(`/edificios/${k}.json`)).json(), [lo, la] = d.c, tono = k === lugar ? claros : grises;
     for (const e of d.e) {
-      if (Math.hypot(e[2], e[3]) > 4300) continue; // el centro de la ciudad
       const r = [];
       for (let i = 2; i < e.length; i += 2) r.push([lo + (e[i] * AMPLIA) / 1e6, la + (e[i + 1] * AMPLIA) / 1e6]);
       r.push(r[0]);
@@ -235,7 +263,8 @@ function cambiarVista(v) {
   const tres = v === "volumen";
   mapa.setLayoutProperty("edificios", "visibility", tres ? "visible" : "none");
   for (const c of ["provincias"]) mapa.setLayoutProperty(c, "visibility", tres ? "none" : "visible");
-  if (tres) { mapa.dragRotate.enable(); mapa.touchZoomRotate.enableRotation(); mapa.touchPitch.enable(); ponerMaqueta(); camara3D(true); }
+  if (tres && !girando) { girando = true; antes3D = performance.now(); requestAnimationFrame(girar); }
+  if (tres) { mapa.dragRotate.enable(); mapa.touchZoomRotate.enableRotation(); mapa.touchPitch.enable(); ponerMaqueta().then(() => vista === "volumen" && camara3D(true)); }
   else {
     mapa.dragRotate.disable(); mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
     mapa.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
@@ -276,6 +305,14 @@ function proximaLluvia(p) {
   return x.ini <= ya ? `Desde ahora hasta las ${x.fin % 24 === 0 ? "24:00" : dosCifras(x.fin)}` : `${dia}${tramo(x)}`.replace(/^./, (c) => c.toUpperCase());
 }
 
+// clima actual para la etiqueta de la vista 3D
+function condicion(k) {
+  const p = estado?.pronostico?.[k];
+  if (!(p?.temps?.length >= 168)) return "Sin tormenta";
+  const h = horaPron(p);
+  return `${Math.round(p.temp)} °C · ${NOMBRE[cual(p.horas[h], p.prob[h], p.nubes[h], h % 24)]}`;
+}
+
 // los mismos datos sirven para el panel y para el informe en video
 function resumen(k) {
   const e = estado.lugares[k], p = estado.pronostico?.[k], base = Date.parse(estado.hora), f = [], alerta = e.tipo !== "nada";
@@ -291,8 +328,8 @@ function resumen(k) {
     f.push(["Distancia", `${e.dist} km ${ABREV[e.donde] || ""}`]);
     if (inten) f.push(["Intensidad", inten]);
   } else {
-    const l = proximaLluvia(p);
-    f.push(["Próxima lluvia", l || "Sin lluvia en 7 días"]);
+    const l = proximaLluvia(p), en = l?.startsWith("Desde ahora");
+    f.push(en ? ["Lluvia prevista", l.replace("Desde ahora hasta las", "Hasta")] : ["Próxima lluvia", l || "Sin lluvia en 7 días"]);
     if (e.dist != null && !e.resto) f.push(["Tormenta cercana", `${e.dist} km ${ABREV[e.donde] || ""}`]);
   }
   if (alerta && mov) f.push(["Movimiento", mov]);
@@ -349,7 +386,7 @@ function elegir(k) {
   lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
   pintarCiudades(); pintarPanel();
   if (!listo) return;
-  if (vista === "volumen") { ponerMaqueta(); camara3D(true); }
+  if (vista === "volumen") ponerMaqueta().then(() => vista === "volumen" && camara3D(true));
   pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
