@@ -29,10 +29,10 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
   l.beginPath(); l.rect(R.x, R.y, R.w, R.h); l.clip(); l.lineJoin = "round";
   for (const f of limites.features) {
     const p = f.properties.p;
-    if (p !== "ECU" && p !== "PAIS") continue;
+    if (p !== "ECU" && p !== "PAIS" && p !== "CANTON") continue;
     l.beginPath();
-    for (const pol of f.geometry.coordinates) for (const an of pol) an.forEach(([lo, la], i) => (i ? l.lineTo(X(lo), Y(la)) : l.moveTo(X(lo), Y(la))));
-    l.strokeStyle = p === "PAIS" ? "#fff" : "rgba(10,20,30,.55)"; l.lineWidth = p === "PAIS" ? 2 : 1.2; l.stroke();
+    for (const pol of f.geometry.type === "MultiLineString" ? [f.geometry.coordinates] : f.geometry.coordinates) for (const an of pol) an.forEach(([lo, la], i) => (i ? l.lineTo(X(lo), Y(la)) : l.moveTo(X(lo), Y(la))));
+    l.strokeStyle = p === "PAIS" ? "#fff" : p === "ECU" ? "rgba(255,255,255,.7)" : "rgba(255,255,255,.32)"; l.lineWidth = p === "PAIS" ? 2 : p === "ECU" ? 1.5 : 1; l.stroke();
   }
   l.textBaseline = "middle";
   const rotulo = (n, la, lo, mia, izq, dy = 0) => {

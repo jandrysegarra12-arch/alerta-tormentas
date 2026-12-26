@@ -39,15 +39,19 @@ const mapa = new maplibregl.Map({
     sources: {
       fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(LIMITES.fondo) },
       eloro: { type: "image", url: "/fondo-eloro.webp", coordinates: esquinas(LIMITES.eloro) },
-      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo" },
-      rayos: { type: "geojson", data: VACIO }, linea: { type: "geojson", data: VACIO },
+      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · INEC (cantones, 2019) · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo" },
+      rayos: { type: "geojson", data: VACIO },
     },
     layers: [
       { id: "mar", type: "background", paint: { "background-color": "#0f2c52" } },
       { id: "fondo", type: "raster", source: "fondo" },
       { id: "vecinos", type: "fill", source: "limites", filter: ["in", ["get", "p"], ["literal", ["PER", "COL", "BRA"]]], paint: { "fill-color": "#0a1420", "fill-opacity": 0.42, "fill-antialias": false } },
       { id: "eloro", type: "raster", source: "eloro", minzoom: 6.6, paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 6.6, 0, 7.6, 1] } },
-      { id: "provincias", type: "line", source: "limites", filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#0a121a", "line-width": 0.8, "line-opacity": 0.5 } },
+      { id: "provincias", type: "line", source: "limites", filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#0a121a", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 8, 3], "line-opacity": 0.45 } },
+      // cantones: linea clara y fina sobre una sombra, para que se note igual sobre nube blanca o azul
+      { id: "cantones0", type: "line", source: "limites", minzoom: 7, filter: ["==", ["get", "p"], "CANTON"], paint: { "line-color": "#0a121a", "line-width": 2.2, "line-opacity": 0.28 } },
+      { id: "cantones", type: "line", source: "limites", minzoom: 7, filter: ["==", ["get", "p"], "CANTON"], paint: { "line-color": "#fff", "line-width": 1, "line-opacity": 0.62 } },
+      { id: "provincias2", type: "line", source: "limites", minzoom: 7, filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#fff", "line-width": 1.3, "line-opacity": 0.8 } },
       { id: "pais0", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#0a121a", "line-width": 3, "line-opacity": 0.5 } },
       { id: "pais", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#fff", "line-width": 1.4 } },
     ],
@@ -76,7 +80,7 @@ function ponerTiempo(t, deBarra) {
   $("btnProy").hidden = andando || t1 <= cielo.ultimo || ahoraT < cielo.ultimo - 30000 || ahoraT >= t1 - 30000;
   mapa.triggerRepaint();
 }
-const verRayos = (v) => { for (const c of ["rayos", "rayosHalo", "linea"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); if (pintarYo.km) pintarYo.km.getElement().style.visibility = v ? "" : "hidden"; };
+const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
 function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); if (estado) ponerTiempo(ahoraT, true); }
 function avanzar(ahora) {
@@ -128,7 +132,6 @@ mapa.on("load", () => {
   mapa.addLayer(capaPlana, "provincias");
   // cada rayo es un destello: blanco si acaba de caer, ambar y mas tenue segun pasan los minutos
   const edad = (...v) => ["interpolate", ["linear"], ["get", "m"], ...v], tam = (a, b) => ["interpolate", ["linear"], ["zoom"], 5, a, 9, b];
-  mapa.addLayer({ id: "linea", type: "line", source: "linea", paint: { "line-color": "#ffe27a", "line-width": 1.6, "line-dasharray": [2, 2] } });
   mapa.addLayer({ id: "rayosHalo", type: "circle", source: "rayos", paint: { "circle-radius": tam(5, 15), "circle-blur": 1, "circle-color": edad(0, "#fff3b0", 6, "#ffc53d", 12, "#ff8a2b"), "circle-opacity": edad(0, 0.75, 12, 0.22) } });
   mapa.addLayer({ id: "rayos", type: "circle", source: "rayos", paint: { "circle-radius": tam(1.1, 2.6), "circle-color": edad(0, "#ffffff", 6, "#ffe27a", 12, "#ffb45c"), "circle-opacity": edad(0, 1, 12, 0.55) } });
   listo = true;
@@ -210,17 +213,8 @@ function pintarYo() {
   if (!aqui || !listo) return;
   if (!marcaYo) { const d = document.createElement("div"); d.className = "yo"; d.setAttribute("aria-label", "Tu ubicación"); marcaYo = new maplibregl.Marker({ element: d }); }
   marcaYo.setLngLat([aqui.lo, aqui.la]).addTo(mapa);
-  // linea hasta el rayo mas cercano, con su distancia
-  const r = rayoDeMi(), cerca = r && r.km <= 100;
-  mapa.getSource("linea").setData({ type: "FeatureCollection", features: cerca ? [{ type: "Feature", geometry: { type: "LineString", coordinates: [[aqui.lo, aqui.la], [r.lo, r.la]] } }] : [] });
-  pintarYo.km?.remove(); pintarYo.km = null;
-  if (cerca && r.km >= 2) {
-    const d = document.createElement("div"); d.className = "kmRayo"; d.textContent = enKm(r.km);
-    pintarYo.km = new maplibregl.Marker({ element: d }).setLngLat([(aqui.lo + r.lo) / 2, (aqui.la + r.la) / 2]).addTo(mapa);
-  }
-  verRayos(Math.abs(ahoraT - cielo.ultimo) < 6 * MIN);
 }
-function ubicar(manual) {
+function ubicar(manual, alListo, alFallar) {
   ubicar.t = Date.now();
   if (!navigator.geolocation) { if (manual) avisoBreve("Este navegador no da la ubicación."); return; }
   if (manual) $("btnYo").setAttribute("aria-busy", "true");
@@ -228,18 +222,27 @@ function ubicar(manual) {
     $("btnYo").removeAttribute("aria-busy"); $("btnYo").setAttribute("aria-pressed", "true");
     aqui = { la: p.coords.latitude, lo: p.coords.longitude }; guardar("ubicacion", "1");
     if (estado) { pintarYo(); pintarPanel(); }
-    if (!manual) return;
-    // si hay un rayo cerca se encuadran los dos
-    const r = rayoDeMi(), v = QUIETO ? 0 : 700;
-    if (r && r.km <= 100) mapa.fitBounds([[Math.min(aqui.lo, r.lo), Math.min(aqui.la, r.la)], [Math.max(aqui.lo, r.lo), Math.max(aqui.la, r.la)]], { padding: { top: 90, bottom: 165, left: 60, right: 70 }, maxZoom: 9.5, duration: v });
-    else mapa.easeTo({ center: [aqui.lo, aqui.la], zoom: Math.max(mapa.getZoom(), 9), duration: v });
+    alListo?.();
+    if (manual) mapa.easeTo({ center: [aqui.lo, aqui.la], zoom: Math.max(mapa.getZoom(), 9), duration: QUIETO ? 0 : 700 });
   }, (e) => {
     $("btnYo").removeAttribute("aria-busy");
     if (e.code === 1) guardar("ubicacion", "");
-    if (manual) avisoBreve(e.code === 1 ? (esIOS ? "La ubicación está bloqueada. Se permite en Ajustes, Privacidad, Localización, Safari." : "La ubicación está bloqueada. Permítela en los permisos de esta página.") : "No se pudo obtener la ubicación. Inténtalo otra vez.");
+    const decir = alFallar || (manual && avisoBreve);
+    if (decir) decir(e.code === 1 ? (esIOS ? "La ubicación está bloqueada. Se permite en Ajustes, Privacidad y seguridad, Localización, Sitios web de Safari." : "La ubicación está bloqueada. Permítela en los permisos de esta página.") : "No se pudo obtener la ubicación. Inténtalo otra vez.");
   }, { enableHighAccuracy: false, maximumAge: 5 * MIN, timeout: 12000 });
 }
 $("btnYo").onclick = () => ubicar(true);
+// se ofrece al entrar, despues de los avisos; si la persona no quiere, se vuelve a ofrecer a la semana
+function pedirUbicacion() {
+  if (!navigator.geolocation || leer("ubicacion") || Date.now() - (+leer("luegoUbi") || 0) < 7 * 86400000 || !$("velo").hidden || document.hidden || (esIOS && !instalada) || !leer("lugares")) return;
+  guardar("luegoUbi", Date.now());
+  hoja(`<h2 id="hojaTitulo">Activar tu ubicación</h2><p>Para decirte a qué distancia de ti cayó el rayo más cercano y mostrarte en el mapa.</p>
+    <p>Se usa solo mientras la app está abierta y no sale de tu teléfono.${esIOS ? " Cuando el iPhone pregunte, elige <b>Permitir al usar la app</b>." : esMovil ? " Cuando pregunte, elige <b>Mientras se usa la app</b>." : ""}</p>
+    <button class="principal" id="hOk">Activar ubicación</button><button class="segundo" id="hNo">Ahora no</button><p class="resultado" id="hTxt" aria-live="polite"></p>`);
+  const decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
+  $("hNo").onclick = cerrar;
+  $("hOk").onclick = () => { decir("Un momento…"); ubicar(false, () => { decir("Listo."); setTimeout(cerrar, 900); }, decir); };
+}
 
 /* ---------- iconos del tiempo ---------- */
 const NUBE = "M9 23a5.5 5.5 0 0 1-.6-10.97A7.5 7.5 0 0 1 22.7 11 6 6 0 0 1 23 23Z";
@@ -311,7 +314,7 @@ function pintarRayos() {
   if (!h) return;
   const y = rayoDeMi();
   $("rayoYo").hidden = !aqui || !estado.rayos_ok;
-  $("rayoYo").textContent = y ? `El más cercano a ti cayó a ${enKm(y.km)} al ${y.donde}, a las ${hhmm(y.t)}.` : "Sin rayos a menos de 150 km de ti en los últimos 12 minutos.";
+  $("rayoYo").textContent = y ? `El más cercano a tu ubicación cayó a ${enKm(y.km)} al ${y.donde}, a las ${hhmm(y.t)}.` : "Sin rayos a menos de 150 km de tu ubicación en los últimos 12 minutos.";
   const suma = (n) => Object.entries(h).reduce((s, [q, v]) => s + (+q > b - n ? v : 0), 0), total = suma(144), ini = Date.parse(estado.rayos_desde?.[lugar] || estado.rayos_inicio);
   const dato = (a, v) => `<div><dt>${a}</dt><dd>${v}</dd></div>`, num = (v) => v.toLocaleString("es-EC");
   $("numRayos").innerHTML = dato("Últimos 10 min", estado.rayos_ok ? num(e.rayos30) : "Sin dato") + dato("Última hora", num(suma(6))) + dato(Date.now() - ini > 23.5 * 3600000 ? "Últimas 24 h" : `Desde las ${hhmm(ini)}`, num(total));
@@ -440,9 +443,9 @@ function pintarPanel() {
     $("titular").textContent = r.titulo;
     $("detalle").textContent = r.alerta ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
     // con la ubicacion activa tambien se dice a que distancia de la persona cayo
-    const y = r.alerta && rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
+    const y = rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
     if (i >= 0) r.filas[i][0] = `Rayo más cercano a ${LUGARES[lugar][0]}`;
-    if (y) r.filas.splice(i >= 0 ? i + 1 : r.filas.length, 0, ["Rayo más cercano a ti", `${enKm(y.km)} ${ABREV[y.donde]}`.replace(/^m/, "M")]);
+    if (y) r.filas.splice(i >= 0 ? i + 1 : r.filas.length, 0, ["Rayo más cercano a tu ubicación", `${enKm(y.km)} ${ABREV[y.donde]}`.replace(/^m/, "M")]);
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
   pintarHora(); pintarRayos(); pintarInamhi(); pintarViaje();
@@ -564,7 +567,7 @@ $("banner").onclick = () => ($("banner").hidden = true);
 
 /* ---------- mensajes superpuestos ---------- */
 const hoja = (html) => { $("hojaCuerpo").innerHTML = html; $("velo").hidden = false; };
-const cerrar = () => { $("velo").hidden = true; };
+const cerrar = () => { $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
 $("velo").onclick = (e) => { if (e.target === $("velo")) cerrar(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
 const COMPARTIR = '<svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
@@ -576,12 +579,14 @@ function avisoBreve(t) { $("banner").textContent = t; $("banner").hidden = false
 const dispositivo = () => { let q = leer("dispositivo"); if (!q) { q = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join(""); guardar("dispositivo", q); } return q; };
 const equipo = esIOS ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Computadora";
 const verPanel = () => { $("btnPanel").hidden = !leer("panel"); };
+// solo se envian las ciudades que la persona eligio, no la que sale por defecto
+const registrar = (extra) => { if (!leer("panel")) mandar("/api/visita", { id: dispositivo(), equipo, instalada, lugares: leer("lugares") ? mias : [], v: 2, ...extra }).catch(() => {}); };
 // una entrada es abrir la app, o volver a ella despues de media hora
 function entrar(aviso) {
   if (Date.now() - (+leer("entrada") || 0) < 30 * MIN && !aviso) return;
   if (Date.now() - (+leer("entrada") || 0) >= 30 * MIN) guardar("entradas", (+leer("entradas") || 0) + 1);
   guardar("entrada", Date.now());
-  if (!leer("panel")) mandar("/api/visita", { id: dispositivo(), equipo, instalada, lugares: mias, aviso }).catch(() => {});
+  registrar({ aviso });
   // a partir de la sexta entrada se pide la calificacion, nunca con una tormenta encima; si no responde se insiste dos veces mas
   setTimeout(() => {
     if (leer("califico") || (+leer("entradas") || 0) < (+leer("pedirNota") || 6) || (+leer("vecesNota") || 0) >= 3 || !$("velo").hidden || document.hidden || !estado || estado.lugares[lugar]?.tipo !== "nada") return;
@@ -620,7 +625,7 @@ function cuidarFichas() {
   return () => {
     const s = todas.filter((x) => x.checked).map((x) => x.value);
     mias = [...mias.filter((k) => s.includes(k)), ...s.filter((k) => !mias.includes(k))];
-    guardar("lugares", mias.join(","));
+    guardar("lugares", mias.join(",")); registrar({ cambio: true });
     if (!mias.includes(lugar)) lugar = mias[0];
     elegir(lugar);
   };
@@ -780,4 +785,4 @@ const preguntan = new URLSearchParams(location.search).get("pregunta");
 entrar(!!pedido);
 if (pedido) history.replaceState(null, "", "/");
 if (preguntan && LUGARES[pedido]) { hojaPregunta(pedido); }
-else if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => pedirAvisos(false), 1500);
+else if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => { pedirAvisos(false); pedirUbicacion(); }, 1500);

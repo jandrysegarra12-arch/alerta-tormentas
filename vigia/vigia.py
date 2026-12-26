@@ -352,10 +352,10 @@ def decidir_avisos(estado, previo, ahora):
                                    texto="Registrado por satélite en los últimos minutos. Conviene quedarse bajo techo, lejos de árboles y estructuras metálicas."))
         # se pregunta una sola vez por tormenta, de dia, cuando ya esta encima y diez minutos despues del aviso como minimo
         de = mem[k].get("desde")
-        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and 6 <= local.hour < 22 and k not in con_aviso:
+        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and local.hour >= 6 and k not in con_aviso:
             q["preg_de"] = de
             envios.append(dict(tipo="pregunta", lugar=k, nivel=0, desde=int(datetime.fromisoformat(de).timestamp()),
-                               titulo=f"¿Está lloviendo en {LUGARES[k][0]}?", texto="Toca para responder. Tu respuesta corrige la estimación."))
+                               titulo=f"¿Está lloviendo en {LUGARES[k][0]}?", texto="Toca y responde sí o no. Tu respuesta corrige el aviso."))
         otros[k] = q
     estado["otros"] = otros
     vistas = dict((previo or {}).get("inamhi_avisadas") or {})

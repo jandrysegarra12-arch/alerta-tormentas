@@ -19,9 +19,9 @@ async function abrirPanel() {
   const total = enviados.reduce((s, x) => s + x[1], 0), s = d.sistema, min = s && Math.round((Date.now() - Date.parse(s.hora)) / MIN);
   const QUE = { no_llueve: "Quitó la tormenta", llueve: "Confirmó la lluvia", mantener: "No cambió nada" };
 
-  hoja(`<h2 id="hojaTitulo">Panel</h2><p>Solo se ve en este celular. Tus propias entradas no se cuentan.</p>
-    <h3>Personas</h3>
-    <dl class="datos">${dato("Hoy", num(p.hoy), p.nuevasHoy ? `${num(p.nuevasHoy)} por primera vez` : "")}${dato("Últimos 7 días", num(p.semana), p.nuevasSemana ? `${num(p.nuevasSemana)} por primera vez` : "")}${dato("Últimos 30 días", num(p.mes))}${dato("Desde el inicio", num(p.total))}${dato("Entradas hoy", num(dias[13].v))}${dato("Hora con más uso", horas ? `${horas[0]}:00` : "Sin dato")}</dl>
+  hoja(`<h2 id="hojaTitulo">Panel</h2><p>El servidor entrega estos datos solo a tu celular. Quien abra el mismo enlace no ve este botón ni puede pedirlos.</p>
+    <h3>Personas</h3><p>Celulares que ya eligieron su ciudad, sin contar el tuyo.</p>
+    <dl class="datos">${dato("Hoy", num(p.hoy), p.nuevasHoy ? `${num(p.nuevasHoy)} por primera vez` : "")}${dato("Últimos 7 días", num(p.semana), p.nuevasSemana ? `${num(p.nuevasSemana)} por primera vez` : "")}${dato("Últimos 30 días", num(p.mes))}${dato("Desde el inicio", num(p.total))}${dato("Entradas hoy", num(dias[13].v))}${dato("Hora con más uso", horas ? `${horas[0]}:00` : "Sin dato")}</dl>${p.soloMiraron ? `<p class="leyenda">Otros ${num(p.soloMiraron)} abrieron el enlace sin instalarla o sin elegir ciudad.</p>` : ""}
     <p class="leyenda" id="pDia">Personas por día, 14 días</p>
     <div class="barras dias">${dias.map((x, i) => `<button data-i="${i}" aria-label="${corta(x.f)}: ${x.n} personas, ${x.v} entradas"><i style="height:${x.n ? Math.max(4, (x.n / mx) * 100) : 0}%"></i></button>`).join("")}</div><div class="eje"><span>${corta(dias[0].f)}</span><span>Máximo ${num(mx === 1 && !dias.some((x) => x.n) ? 0 : mx)}</span><span>Hoy</span></div>
     <h3>Calificación</h3>
@@ -29,8 +29,9 @@ async function abrirPanel() {
     <h3>Comentarios</h3>
     ${d.nota.comentarios.length ? `<ul class="coment">${d.nota.comentarios.map((x) => `<li><small>${x.estrellas} de 5 · ${cuando(x.t)} · ${esc(x.equipo || "")}</small>${esc(x.texto)}</li>`).join("")}</ul>` : "<p>Sin comentarios.</p>"}
     <h3>Notificaciones</h3>
-    <dl class="datos">${dato("Dispositivos activos", num(d.avisos.activos))}${dato("Enviadas, 7 días", num(total), c("aviso:error") ? `${num(c("aviso:error"))} fallaron` : "Sin fallos")}${dato("Abiertas, 7 días", num(c("aviso:abierto")))}</dl>${enviados.length ? filas(enviados) : ""}
-    <h3>Ciudades que siguen, 30 días</h3>${filas(orden(d.porCiudad))}
+    <dl class="datos">${dato("Celulares activos", num(d.avisos.activos), "Con avisos, incluido el tuyo")}${dato("Enviadas, 7 días", num(total), c("aviso:error") ? `${num(c("aviso:error"))} fallaron` : "Sin fallos")}${dato("Abiertas, 7 días", num(c("aviso:abierto")))}</dl>${enviados.length ? filas(enviados) : ""}
+    <h3>Ciudad principal de cada celular activo</h3>${filas(orden(d.avisos.viven))}
+    <h3>Ciudades que siguen</h3><p>Cada celular puede seguir hasta 4.</p>${filas(orden(d.avisos.siguen))}
     <h3>Dispositivos, 30 días</h3>${filas(d.equipos.map((x) => [`${x.equipo}`, x.n]).sort((a, b) => b[1] - a[1]))}<p>Con la app instalada: ${num(d.equipos.reduce((q, x) => q + x.inst, 0))} de ${num(d.equipos.reduce((q, x) => q + x.n, 0))}.</p>
     <h3>Reportes de lluvia, 7 días</h3>
     <dl class="datos">${dato("Respuestas", num(d.reportes.n))}${dato("Personas", num(d.reportes.g))}${dato("Dijeron que sí", num(d.reportes.si))}</dl>

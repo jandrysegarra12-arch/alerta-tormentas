@@ -196,12 +196,13 @@ const sumar = (env, l) => env.REPORTES.batch(l.map(([clave, n]) => env.REPORTES.
 async function visita(req, env) {
   const d = await cuerpoJson(req, 600), ya = Math.floor(Date.now() / 1000), dia = diaEC(ya);
   if (!ID.test(d.id || "") || !EQUIPOS.includes(d.equipo)) return json({ error: "datos no válidos" }, 400);
-  const ip = await huellaIp(req, env), sigue = (Array.isArray(d.lugares) ? d.lugares : []).filter((k) => LUGARES.includes(k)).slice(0, 4).join(",");
+  const ip = await huellaIp(req, env), sigue = (d.v === 2 && Array.isArray(d.lugares) ? d.lugares : []).filter((k) => LUGARES.includes(k)).slice(0, 4).join(",");
   // una misma red no puede inflar el conteo sin limite
   const u = await env.REPORTES.prepare("SELECT COUNT(*) n, MAX(quien = ?3) yo, MAX(CASE WHEN quien = ?3 THEN veces END) v FROM visitas WHERE dia = ?1 AND (ip = ?2 OR quien = ?3)").bind(dia, ip, d.id).first();
   if ((u.n >= 150 && !u.yo) || u.v >= 200) return json({ ok: true });
-  await env.REPORTES.prepare("INSERT INTO visitas (dia, quien, t, equipo, instalada, lugares, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (dia, quien) DO UPDATE SET veces = veces + 1, t = excluded.t, instalada = excluded.instalada, lugares = excluded.lugares")
-    .bind(dia, d.id, ya, d.equipo, d.instalada ? 1 : 0, sigue, ip).run();
+  await env.REPORTES.prepare("INSERT INTO visitas (dia, quien, t, equipo, instalada, lugares, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (dia, quien) DO UPDATE SET veces = veces + ?8, t = excluded.t, instalada = excluded.instalada, lugares = excluded.lugares")
+    .bind(dia, d.id, ya, d.equipo, d.instalada ? 1 : 0, sigue, ip, d.cambio ? 0 : 1).run();
+  if (d.cambio || !sigue || d.equipo === "Computadora") return json({ ok: true });
   await sumar(env, [[`hora:${new Date((ya - 18000) * 1000).getUTCHours()}`, 1], ...(d.aviso ? [["aviso:abierto", 1]] : [])]);
   return json({ ok: true });
 }
@@ -221,17 +222,19 @@ async function llavePanel(env, dueno) {
   const k = await crypto.subtle.importKey("raw", te.encode(env.CLAVE_VIGIA), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64u(await crypto.subtle.sign("HMAC", k, te.encode("panel:" + dueno)));
 }
+// cuentan los celulares que ya eligieron su ciudad; en iPhone eso solo pasa con la app instalada, asi no se repite la misma persona
+const REAL = "equipo != 'Computadora' AND lugares != ''";
 async function panel(req, env) {
   const dueno = await env.DATOS.get("dueno");
   if (!dueno || !env.CLAVE_VIGIA || !(await iguales(req.headers.get("Authorization") || "", "Bearer " + (await llavePanel(env, dueno))))) return json({ error: "no autorizado" }, 401);
   const hoy = diaEC(), ya = Math.floor(Date.now() / 1000), q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
-  const [dias, sumas, todos, nuevos, equipos, ciudadesV, notas, prom, coment, cont, horas, rep, dec] = (await env.REPORTES.batch([
-    q("SELECT dia, COUNT(*) n, SUM(veces) v FROM visitas WHERE dia > ? GROUP BY dia", hoy - 14),
-    q("SELECT COUNT(DISTINCT CASE WHEN dia = ?1 THEN quien END) hoy, COUNT(DISTINCT CASE WHEN dia > ?1 - 7 THEN quien END) semana, COUNT(DISTINCT quien) mes FROM visitas WHERE dia > ?1 - 30", hoy),
-    q("SELECT COUNT(DISTINCT quien) n FROM visitas"),
-    q("SELECT SUM(d = ?1) hoy, SUM(d > ?1 - 7) semana FROM (SELECT MIN(dia) d FROM visitas GROUP BY quien)", hoy),
-    q("SELECT equipo, COUNT(DISTINCT quien) n, COUNT(DISTINCT CASE WHEN instalada THEN quien END) inst FROM visitas WHERE dia > ? GROUP BY equipo", hoy - 30),
-    q("SELECT lugares, COUNT(DISTINCT quien) n FROM visitas WHERE dia > ? GROUP BY lugares", hoy - 30),
+  const [dias, sumas, todos, nuevos, equipos, curiosos, notas, prom, coment, cont, horas, rep, dec] = (await env.REPORTES.batch([
+    q(`SELECT dia, COUNT(*) n, SUM(veces) v FROM visitas WHERE dia > ? AND ${REAL} GROUP BY dia`, hoy - 14),
+    q(`SELECT COUNT(DISTINCT CASE WHEN dia = ?1 THEN quien END) hoy, COUNT(DISTINCT CASE WHEN dia > ?1 - 7 THEN quien END) semana, COUNT(DISTINCT quien) mes FROM visitas WHERE dia > ?1 - 30 AND ${REAL}`, hoy),
+    q(`SELECT COUNT(DISTINCT quien) n FROM visitas WHERE ${REAL}`),
+    q(`SELECT SUM(d = ?1) hoy, SUM(d > ?1 - 7) semana FROM (SELECT MIN(dia) d FROM visitas WHERE ${REAL} GROUP BY quien)`, hoy),
+    q(`SELECT equipo, COUNT(DISTINCT quien) n, COUNT(DISTINCT CASE WHEN instalada THEN quien END) inst FROM visitas WHERE dia > ? AND ${REAL} GROUP BY equipo`, hoy - 30),
+    q(`SELECT COUNT(DISTINCT quien) n FROM visitas WHERE dia > ? AND quien NOT IN (SELECT quien FROM visitas WHERE ${REAL})`, hoy - 30),
     q("SELECT estrellas, COUNT(*) n FROM opiniones GROUP BY estrellas"),
     q("SELECT AVG(estrellas) p, COUNT(*) n FROM opiniones"),
     q("SELECT t, estrellas, texto, equipo FROM opiniones WHERE texto IS NOT NULL ORDER BY t DESC LIMIT 60"),
@@ -243,14 +246,14 @@ async function panel(req, env) {
   const subs = [];
   let cursor;
   do { const p = await env.DATOS.list({ prefix: "sub:", cursor }); subs.push(...p.keys.map((k) => k.metadata || {})); cursor = p.list_complete ? null : p.cursor; } while (cursor);
-  const porCiudad = {}, avisosC = {};
-  for (const x of ciudadesV) for (const k of (x.lugares || "").split(",").filter(Boolean)) porCiudad[k] = (porCiudad[k] || 0) + x.n;
-  for (const s of subs) for (const k of s.lugares || []) avisosC[k] = (avisosC[k] || 0) + 1;
+  // las ciudades salen de los celulares con avisos activos: es lo que cada persona eligio
+  const viven = {}, siguen = {};
+  for (const s of subs) { const l = s.lugares || [], c = s.casa || l[0]; if (c) viven[c] = (viven[c] || 0) + 1; for (const k of l) siguen[k] = (siguen[k] || 0) + 1; }
   const e = await env.DATOS.get("estado", "json");
   return json({
-    hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0 }, equipos, porCiudad,
+    hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0, soloMiraron: curiosos[0].n }, equipos,
     nota: { ...prom[0], por: Object.fromEntries(notas.map((x) => [x.estrellas, x.n])), comentarios: coment },
-    avisos: { activos: subs.length, porCiudad: avisosC }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
+    avisos: { activos: subs.length, viven, siguen }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
     reportes: rep[0], decisiones: dec.map((x) => ({ t: x.t, lugar: x.lugar, ...JSON.parse(x.d) })),
     sistema: e && { hora: e.hora, imagen: e.imagen, rayos: e.rayos_ok, inamhi: e.inamhi_ok, aeropuertos: Object.keys(e.aeropuertos || {}).length, pronostico: e.hora_pron, ajuste: e.ajuste },
   });

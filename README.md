@@ -62,7 +62,7 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 - Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
 
 ## Datos y créditos
-GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
+GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth · cantones: INEC y OCHA ROLAC 2019, vía [geoBoundaries](https://www.geoboundaries.org) (CC BY 3.0 IGO), simplificados ·
 [Sentinel-2 cloudless 2016](https://s2maps.eu) de EOX IT Services GmbH (contiene datos Copernicus Sentinel modificados, CC BY 4.0) ·
 rutas de Mi viaje: OpenStreetMap (ODbL) con OSRM · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.

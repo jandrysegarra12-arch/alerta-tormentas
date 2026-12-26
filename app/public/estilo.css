@@ -146,7 +146,6 @@ footer { margin-top: 26px; text-align: center; font-size: .74rem; color: #6d757a
 #btnYo[aria-busy="true"] { opacity: .5; }
 .pildora { min-height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--texto); color: var(--fondo); font-weight: 600; }
 .yo { width: 16px; height: 16px; border-radius: 50%; background: #2f8cff; border: 3px solid #fff; box-shadow: 0 0 0 1px #0008, 0 0 0 9px #2f8cff33; pointer-events: none; }
-.kmRayo { padding: 1px 7px; border-radius: 5px; background: var(--vidrio); color: #ffe27a; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 #revision { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--alto); }
 #revision b { display: block; font-weight: 600; font-size: .86rem; color: var(--suave); }
 #rayoYo { font-weight: 500; }
