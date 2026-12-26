@@ -1,7 +1,7 @@
 # Alerta Tormentas El Oro
 
 Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a una ciudad de El Oro, Ecuador.
-**https://tormentaseloro.pages.dev** · versión beta
+**https://tormentasproyeccion.pages.dev** · versión beta
 
 ## Cómo funciona
 1. `vigia/` (Python, GitHub Actions) lee cada 10 minutos la banda infrarroja 13 y los rayos (GLM) del satélite GOES-19.

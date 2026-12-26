@@ -1,6 +1,6 @@
 {
   // Segundo enlace, mas corto: sirve la misma pagina y pide los datos al servidor principal.
-  "name": "tormentaseloro",
+  "name": "tormentasproyeccion",
   "compatibility_date": "2026-12-01",
   "pages_build_output_dir": "./dist",
   "services": [{ "binding": "APP", "service": "alerta-tormentas" }]
