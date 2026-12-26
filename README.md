@@ -21,5 +21,7 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 - Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
 
 ## Datos y créditos
-GOES-19 (NOAA, dominio público) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Natural Earth · Leaflet (BSD-2).
+GOES-19 (NOAA, dominio público) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
+MapLibre GL JS (BSD-3) · OpenFreeMap y OpenStreetMap (ODbL) · contornos de edificios de Microsoft (ODbL).
+En "Ciudad 3D" las alturas y colores son decorativos.
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.

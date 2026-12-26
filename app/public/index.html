@@ -4,68 +4,72 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Alerta Tormentas El Oro</title>
-<meta name="description" content="Satélite en vivo, rayos, milímetros de lluvia y avisos de tormenta para El Oro.">
-<meta name="theme-color" content="#0f1722">
+<meta name="description" content="Satélite, rayos, lluvia por horas y avisos de tormenta para El Oro.">
+<meta name="theme-color" content="#10243a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Tormentas">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icono-180.png">
 <link rel="icon" href="/icono-192.png">
-<link rel="stylesheet" href="/leaflet/leaflet.css">
+<link rel="stylesheet" href="/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="/estilo.css">
 </head>
-<body data-nivel="0">
-<div id="mapa" aria-label="Mapa satelital"></div>
-
-<header>
-  <label class="ciudad"><span class="oculto">Ciudad</span><select id="lugar"></select></label>
-  <button id="btnAvisos" class="redondo" aria-label="Configurar avisos">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-    <i id="punto" hidden></i>
-  </button>
-</header>
+<body data-tipo="nada">
+<div id="zonaMapa">
+  <div id="mapa"></div>
+  <div id="lluvia" aria-hidden="true"></div>
+  <header>
+    <nav id="misCiudades" aria-label="Mis ciudades"></nav>
+    <button id="btnAvisos" class="redondo" aria-label="Mis ciudades y avisos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+      <i id="punto" hidden></i>
+    </button>
+  </header>
+  <div class="vistas" role="group" aria-label="Vista del mapa">
+    <button data-vista="satelite" aria-pressed="true">Satélite</button><button data-vista="ciudad" aria-pressed="false">Ciudad 3D</button>
+  </div>
+  <div id="control">
+    <div class="leyenda"><span><i class="nube"></i>Nube</span><span><i class="fuerte"></i>Tormenta</span><span><b>⚡</b>Rayo</span><span><svg viewBox="0 0 24 24"><path d="M12 2 20 21l-8-5-8 5z"/></svg>Hacia dónde va</span></div>
+    <div class="tiempo">
+      <button id="play" aria-label="Ver el movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+      <input id="barra" type="range" min="0" max="0" value="0" aria-label="Hora de la imagen">
+      <output id="horaImg"></output>
+    </div>
+  </div>
+</div>
 
 <main id="panel">
   <button id="asa" aria-label="Ampliar o reducir el panel"><span></span></button>
-  <section class="veredicto" aria-live="polite">
-    <h1 id="titular">Leyendo el satélite…</h1>
-    <p id="detalle"></p>
+  <section class="estado" aria-live="polite">
+    <span id="icono" aria-hidden="true">🛰️</span>
+    <div><h1 id="titular">Leyendo el satélite…</h1><p id="detalle"></p></div>
   </section>
-  <dl class="datos" id="datos"></dl>
-
-  <section class="tiempo">
-    <button id="play" aria-label="Reproducir animación"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-    <div class="linea">
-      <input id="barra" type="range" min="0" max="0" value="0" aria-label="Hora de la imagen">
-      <div class="marcas"><span id="horaImg"></span><span id="tipoImg"></span></div>
-    </div>
+  <section id="ahora" class="ahora" hidden></section>
+  <section id="secHoras" hidden>
+    <h2>Próximas horas</h2>
+    <p id="fraseHoy"></p>
+    <div id="horas" tabindex="0"></div>
   </section>
-
-  <section class="lluvia">
-    <h2>¿Cuánto va a llover?</h2>
-    <div id="dias"></div>
-    <div id="horas" role="img"></div>
-    <p class="nota" id="notaLluvia"></p>
-  </section>
-
-  <section class="leyenda">
-    <h2>Qué significan los colores</h2>
-    <div class="escala"></div>
-    <div class="escalaTxt"><span>Nube baja<br>−15 °C</span><span>Nube alta<br>−42 °C</span><span>Tormenta<br>−62 °C</span><span>Muy fuerte<br>−80 °C</span></div>
-    <p class="nota">El color es la temperatura del tope de la nube: más fría significa más alta y con más fuerza. Los puntos amarillos son rayos de los últimos 12 minutos. La línea punteada es hacia dónde iría cada tormenta si mantiene su rumbo.</p>
-  </section>
-  <p class="nota pie">Versión beta. Datos: GOES-19 (NOAA) y Open-Meteo. Es una ayuda: ante una emergencia, sigue al INAMHI y al ECU 911.<br><span id="frescura"></span></p>
+  <section id="secDias" hidden><h2>Próximos días</h2><div id="dias"></div></section>
+  <details>
+    <summary>¿Cómo leo el mapa?</summary>
+    <ul>
+      <li><b>Blanco:</b> nubes. No siempre traen lluvia.</li>
+      <li><b>Amarillo, rojo y morado:</b> nubes de tormenta. Mientras más morado, más fuerte.</li>
+      <li><b>⚡:</b> un rayo que cayó en los últimos 12 minutos.</li>
+      <li><b>Flecha blanca:</b> hacia dónde se mueve esa tormenta.</li>
+      <li><b>Botón ▶:</b> muestra la última hora y luego cómo seguiría en la próxima hora, si mantiene su rumbo.</li>
+      <li><b>mm:</b> 1 mm es 1 litro de agua por metro cuadrado. Menos de 5 al día es poco; más de 15 es harto.</li>
+      <li><b>Ciudad 3D:</b> es una ilustración. Las calles y casas son reales, pero las alturas y los colores son decorativos.</li>
+    </ul>
+  </details>
+  <p class="pie">Beta. Puede fallar: ante una emergencia sigue al INAMHI y al ECU 911. <span id="frescura"></span><br>Datos: GOES-19 y Blue Marble (NOAA, NASA), Open-Meteo, OpenStreetMap, edificios de Microsoft.</p>
 </main>
 
-<div class="velo" id="velo" hidden>
-  <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hojaTitulo">
-    <div id="hojaCuerpo"></div>
-  </div>
-</div>
+<div class="velo" id="velo" hidden><div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hojaTitulo"><div id="hojaCuerpo"></div></div></div>
 <div id="banner" role="alert" hidden></div>
-
-<script src="/leaflet/leaflet.js"></script>
+<script src="/maplibre/maplibre-gl.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

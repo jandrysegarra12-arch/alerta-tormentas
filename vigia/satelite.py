@@ -19,8 +19,9 @@ BUCKET = "https://noaa-goes19.s3.amazonaws.com/"
 AGENTE = {"User-Agent": "alerta-tormentas/1.0"}
 
 # Zona del mapa: oeste, este, sur, norte
-OESTE, ESTE, SUR, NORTE = -83.5, -76.5, -6.6, -0.2
-ANCHO = 480
+OESTE, ESTE, SUR, NORTE = -83.5, -74.5, -6.6, 2.4
+ANCHO = 617  # unos 1,6 km por pixel
+DETALLE = 2  # la imagen que se muestra lleva el doble de pixeles
 
 
 def _merc(lat):
@@ -33,6 +34,12 @@ LONS = OESTE + (np.arange(ANCHO) + 0.5) * (ESTE - OESTE) / ANCHO
 _ys = _y1 - (np.arange(ALTO) + 0.5) * (_y1 - _y0) / ALTO
 LATS = np.degrees(2 * np.arctan(np.exp(_ys)) - np.pi / 2)
 KM_PX = 111.32 * (ESTE - OESTE) / ANCHO  # la zona esta en el ecuador: casi igual en x e y
+
+
+def _ejes(n):
+    lon = OESTE + (np.arange(ANCHO * n) + 0.5) * (ESTE - OESTE) / (ANCHO * n)
+    y = _y1 - (np.arange(ALTO * n) + 0.5) * (_y1 - _y0) / (ALTO * n)
+    return lon, np.degrees(2 * np.arctan(np.exp(y)) - np.pi / 2)
 
 
 def a_pixel(lat, lon):
@@ -137,7 +144,7 @@ def _escala(v, bruto):
 
 
 def leer_infrarrojo(clave, tam):
-    """Temperatura de brillo (grados C) en la rejilla Mercator de la zona."""
+    """Temperatura de brillo (grados C): rejilla de analisis y rejilla fina para mostrar."""
     arch = ArchivoRemoto(BUCKET + clave, tam)
     with h5py.File(arch, "r") as f:
         p = f["goes_imager_projection"].attrs
@@ -145,7 +152,7 @@ def leer_infrarrojo(clave, tam):
         rpol = float(np.ravel(p["semi_minor_axis"])[0])
         hh = float(np.ravel(p["perspective_point_height"])[0]) + req
         lon0 = np.radians(float(np.ravel(p["longitude_of_projection_origin"])[0]))
-        lon, lat = np.meshgrid(np.radians(LONS), np.radians(LATS))
+        lon, lat = np.meshgrid(*[np.radians(q) for q in _ejes(DETALLE)])
         e2 = 1 - (rpol / req) ** 2
         latc = np.arctan((rpol / req) ** 2 * np.tan(lat))
         rc = rpol / np.sqrt(1 - e2 * np.cos(latc) ** 2)
@@ -164,8 +171,9 @@ def leer_infrarrojo(clave, tam):
         t = _escala(v, bruto)
         malo = bruto == np.ravel(v.attrs["_FillValue"])[0]
         t[malo] = 300.0
-    t = map_coordinates(t, [cy - i0, cx - j0], order=1, mode="nearest") - 273.15
-    return t.astype(np.float32), float(malo.mean()), arch.bajado
+    fina = map_coordinates(t, [cy - i0, cx - j0], order=3, mode="nearest") - 273.15
+    t = fina.reshape(ALTO, DETALLE, ANCHO, DETALLE).mean((1, 3))
+    return t.astype(np.float32), float(malo.mean()), fina.astype(np.float32)
 
 
 def leer_rayos(desde, hasta):

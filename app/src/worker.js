@@ -47,9 +47,35 @@ async function firma(env, destino) {
 }
 const publica = (jwk) => b64u(unir(new Uint8Array([4]), deB64(jwk.x), deB64(jwk.y)));
 
-async function empujar(env, id, aviso) {
+const lista = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " y " + n.at(-1));
+
+// Un solo aviso para todas las ciudades que sigue la persona.
+export function componer(claves, lugares, minimo) {
+  const todos = claves.map((k) => lugares[k]).filter(Boolean);
+  const con = todos.filter((l) => l.tipo !== "nada" && l.nivel >= minimo);
+  if (!con.length) return { titulo: `✅ Sin tormenta en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Te aviso si se acerca una.", nivel: 0 };
+  const nivel = Math.max(...con.map((l) => l.nivel)), i = nivel >= 3 ? "⛈️" : "🌧️";
+  if (con.length === 1) return { titulo: `${i} ${con[0].titulo}`, texto: con[0].texto, nivel };
+  const aqui = con.filter((l) => l.tipo === "aqui").map((l) => l.nombre), viene = con.filter((l) => l.tipo === "viene").map((l) => l.nombre);
+  const titulo = !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
+  const iguales = con.every((l) => l.texto === con[0].texto);
+  return { titulo: `${i} ${titulo}`, texto: iguales ? con[0].texto : con.map((l) => `${l.nombre}: ${l.texto}`).join("\n"), nivel };
+}
+
+function componerResumen(claves, resumen) {
+  const r = claves.map((k) => resumen[k]).filter(Boolean);
+  if (r.length < 2) return r[0] && { titulo: `☁️ ${r[0].titulo}`, texto: r[0].texto, nivel: 0 };
+  return { titulo: "☁️ La lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
+}
+const ciudades = (s) => (Array.isArray(s.lugares) ? s.lugares : [s.lugar]);
+
+// `hacer` recibe lo guardado de la persona y devuelve el aviso (o nada).
+async function empujar(env, id, hacer) {
   const s = await env.DATOS.get(id, "json");
   if (!s) return "no existe";
+  const aviso = hacer(s);
+  if (!aviso) return "nada que enviar";
+  aviso.lugar = ciudades(s)[0];
   const r = await fetch(s.endpoint, {
     method: "POST",
     headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "2400", Urgency: "high", Authorization: await firma(env, s.endpoint) },
@@ -68,12 +94,10 @@ function endpointValido(e) {
   } catch { return false; }
 }
 
-async function avisoActual(env, lugar, prueba) {
+async function avisoActual(env) {
   const e = await env.DATOS.get("estado", "json");
-  const l = e?.lugares?.[lugar];
   const viejo = !e || Date.now() - Date.parse(e.hora) > 45 * 60000;
-  if (!l || viejo) return { titulo: "✅ Avisos activados", texto: "Te avisaré cuando se acerque una tormenta.", lugar, nivel: 0 };
-  return { titulo: l.titulo, texto: l.texto + (prueba ? "" : " (Avisos activados ✅)"), lugar, nivel: l.nivel };
+  return (s) => (viejo ? { titulo: "✅ Avisos activados", texto: "Te aviso cuando se acerque una tormenta.", nivel: 0 } : componer(ciudades(s), e.lugares, 2));
 }
 
 async function cuerpoJson(req, max = 4000) {
@@ -98,10 +122,10 @@ async function rutas(req, env) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
-    const c = r.match(/^\/api\/cuadro\/(\d{12})\.png$/);
+    const c = r.match(/^\/api\/cuadro\/(\d{12})\.webp$/);
     if (c) {
-      const im = await env.DATOS.get("cuadro:" + c[1], "arrayBuffer");
-      return im ? new Response(im, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400, immutable" } }) : json({ error: "no existe" }, 404);
+      const im = await env.DATOS.get("img:" + c[1], "arrayBuffer");
+      return im ? new Response(im, { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400, immutable" } }) : json({ error: "no existe" }, 404);
     }
   }
   if (r.startsWith("/api/vigia/")) {
@@ -120,31 +144,32 @@ async function rutas(req, env) {
     if (req.method !== "POST") return json({ error: "metodo" }, 405);
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
-      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("cuadro:" + k, deB64(v), { expirationTtl: 14400 });
+      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 14400 });
       await env.DATOS.put("estado", JSON.stringify(d.estado));
       return json({ ok: true });
     }
     if (r.endsWith("/enviar")) {
-      const lote = (await cuerpoJson(req, 2e4)).slice(0, 5);
-      return json(await Promise.all(lote.map((x) => empujar(env, x.id, x.aviso).catch((e) => "error " + e.message))));
+      const d = await cuerpoJson(req, 4e4);
+      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen) };
+      return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, hacer[x.tipo]).catch((e) => "error " + e.message))));
     }
   }
   if (req.method === "POST") {
     const d = await cuerpoJson(req);
     if (r === "/api/suscribir") {
-      const s = d.sub;
-      if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !LUGARES.includes(d.lugar)) return json({ error: "datos no válidos" }, 400);
+      const s = d.sub, sigue = [...new Set(d.lugares)].filter((k) => LUGARES.includes(k)).slice(0, 4);
+      if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !sigue.length) return json({ error: "datos no válidos" }, 400);
       if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
+      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen };
       const id = await idDe(s.endpoint);
       const nuevo = !(await env.DATOS.get(id));
-      await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }),
-        { metadata: { lugar: d.lugar, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen } });
-      const envio = nuevo ? await empujar(env, id, await avisoActual(env, d.lugar, false)) : "guardado";
+      await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
+      const envio = nuevo ? await empujar(env, id, await avisoActual(env)) : "guardado";
       return json({ ok: true, envio });
     }
     if (!endpointValido(d.endpoint)) return json({ error: "datos no válidos" }, 400);
     const id = await idDe(d.endpoint);
-    if (r === "/api/probar") return json({ envio: await empujar(env, id, await avisoActual(env, LUGARES.includes(d.lugar) ? d.lugar : "machala", true)) });
+    if (r === "/api/probar") return json({ envio: await empujar(env, id, await avisoActual(env)) });
     if (r === "/api/baja") { await env.DATOS.delete(id); return json({ ok: true }); }
   }
   return json({ error: "no existe" }, 404);
