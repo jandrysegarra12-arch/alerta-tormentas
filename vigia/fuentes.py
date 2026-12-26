@@ -1,4 +1,4 @@
-"""Fuentes que se comparan con el satelite: INAMHI (advertencias oficiales), aeropuerto de Santa Rosa y modelos."""
+"""Fuentes que se comparan con el satelite: INAMHI (advertencias oficiales), aeropuertos y modelos."""
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -56,8 +56,8 @@ def inamhi(ahora, lugares):
     return salida
 
 
-# ---------- observacion real del aeropuerto de Santa Rosa (SERO) ----------
-AEROPUERTO = (-3.4419, -79.997)
+# ---------- observacion real de los aeropuertos ----------
+AEROPUERTOS = {"SERO": "santa-rosa", "SECU": "cuenca"}
 
 
 def _tiempo(cod):
@@ -79,16 +79,16 @@ def _tiempo(cod):
     return "Sin lluvia", 0
 
 
-def aeropuerto(ahora):
-    d = json.loads(sat.pedir("https://aviationweather.gov/api/data/metar?ids=SERO&format=json&hours=3") or b"[]")
-    if not d:
-        return None
-    m = max(d, key=lambda x: x["obsTime"])
-    t = datetime.fromtimestamp(m["obsTime"], timezone.utc)
-    if (ahora - t).total_seconds() > 5400:
-        return None
-    txt, n = _tiempo(m.get("wxString") or "")
-    return dict(hora=t.isoformat(), texto=txt, lluvia=n, temp=m.get("temp"))
+def aeropuertos(ahora):
+    """{ciudad: ultima observacion}, si tiene menos de 90 minutos."""
+    d = json.loads(sat.pedir(f"https://aviationweather.gov/api/data/metar?ids={','.join(AEROPUERTOS)}&format=json&hours=3") or b"[]")
+    salida = {}
+    for m in sorted(d, key=lambda x: x["obsTime"]):
+        t = datetime.fromtimestamp(m["obsTime"], timezone.utc)
+        if (ahora - t).total_seconds() <= 5400 and m["icaoId"] in AEROPUERTOS:
+            txt, n = _tiempo(m.get("wxString") or "")
+            salida[AEROPUERTOS[m["icaoId"]]] = dict(hora=t.isoformat(), texto=txt, lluvia=n, temp=m.get("temp"))
+    return salida
 
 
 # ---------- pronostico: 10 modelos comparados ----------

@@ -81,6 +81,10 @@ export function componerInamhi(claves, adv) {
   const a = l.sort((x, y) => y.nivel - x.nivel)[0];
   return { titulo: a.titulo, texto: a.texto, nivel: 2 };
 }
+export function componerRayo(claves, rayo) {
+  const l = claves.map((k) => rayo[k]).filter(Boolean).sort((a, b) => a.km - b.km);
+  return l.length ? { titulo: l[0].titulo, texto: l[0].texto, nivel: 2 } : null;
+}
 const ciudades = (s) => (Array.isArray(s.lugares) ? s.lugares : [s.lugar]);
 
 // `hacer` recibe lo guardado de la persona y devuelve el aviso (o nada).
@@ -89,7 +93,8 @@ async function empujar(env, id, hacer) {
   if (!s) return "no existe";
   const aviso = hacer(s);
   if (!aviso) return "nada que enviar";
-  aviso.lugar = ciudades(s)[0];
+  aviso.lugar ||= ciudades(s)[0];
+  if (aviso.pregunta) aviso.yo = persona(id);
   const r = await fetch(s.endpoint, {
     method: "POST",
     headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "2400", Urgency: "high", Authorization: await firma(env, s.endpoint) },
@@ -99,6 +104,8 @@ async function empujar(env, id, hacer) {
   return r.ok ? "ok" : `error ${r.status}: ${(await r.text()).slice(0, 120)}`;
 }
 
+// identificador corto para no contar dos veces a la misma persona
+const persona = (id) => id.slice(4, 24);
 const idDe = async (endpoint) => "sub:" + b64u(await crypto.subtle.digest("SHA-256", te.encode(endpoint))).slice(0, 32);
 
 function endpointValido(e) {
@@ -136,6 +143,27 @@ function parte(b, n) {
   return v.getUint32(n * 4) ? b.slice(i, i + v.getUint32(n * 4)) : null;
 }
 
+/* ---------- reportes de lluvia de la gente ---------- */
+const TIPOS_LUGAR = new Set(LUGARES);
+async function reportar(req, env) {
+  const d = await cuerpoJson(req, 600), ya = Math.floor(Date.now() / 1000);
+  if (!TIPOS_LUGAR.has(d.lugar) || ![0, 1, 2].includes(d.v) || !/^[\w-]{12,40}$/.test(d.yo || "") || d.yo === "aeropuerto") return json({ error: "datos no válidos" }, 400);
+  const huella = b64u(await crypto.subtle.digest("SHA-256", te.encode(`${req.headers.get("CF-Connecting-IP")}|${Math.floor(ya / 86400)}|${env.CLAVE_VIGIA}`))).slice(0, 16);
+  // una persona no puede estar en varias ciudades a la vez, y una misma red no puede inundar el conteo
+  const u = await env.REPORTES.prepare("SELECT COUNT(DISTINCT CASE WHEN quien = ?1 THEN lugar END) c, COUNT(DISTINCT CASE WHEN ip = ?2 THEN quien END) n, MAX(quien = ?1 AND lugar = ?4) misma, MAX(quien = ?1) yo FROM reportes WHERE t > ?3").bind(d.yo, huella, ya - 1800, d.lugar).first();
+  if ((u.c >= 2 && !u.misma) || (u.n >= 40 && !u.yo)) return json({ error: "ya hay varios reportes tuyos en la última media hora" }, 429);
+  const e = await env.DATOS.get("estado", "json"), l = e?.lugares?.[d.lugar], fresco = l && ya - Date.parse(e.hora) / 1000 < 1500;
+  await env.REPORTES.prepare("INSERT OR REPLACE INTO reportes (bloque, lugar, quien, t, v, origen, z, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(Math.floor(ya / 900), d.lugar, d.yo, ya, d.v, d.origen === "aviso" ? "aviso" : "app", fresco && l.z ? JSON.stringify(l.z) : null, huella).run();
+  return json({ ok: true, gente: (await contar(env))[d.lugar] });
+}
+// ultima respuesta de cada persona en los ultimos 40 minutos
+async function contar(env) {
+  const q = await env.REPORTES.prepare("SELECT lugar, quien, v, MAX(t) t FROM reportes WHERE t > ? AND origen != 'aeropuerto' GROUP BY lugar, quien").bind(Math.floor(Date.now() / 1000) - 2400).all(), r = {};
+  for (const x of q.results) { const g = (r[x.lugar] ||= { n: 0, si: 0, fuerte: 0 }); g.n++; if (x.v) g.si++; if (x.v === 2) g.fuerte++; }
+  return r;
+}
+
 async function rutas(req, env) {
   const { pathname: r } = new URL(req.url);
   if (req.method === "GET") {
@@ -144,6 +172,7 @@ async function rutas(req, env) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
+    if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
     const c = r.match(/^\/api\/cuadro\/(\d{12})(?:p([1-6]))?\.webp$/);
     if (c) {
       const im = c[2] ? parte(await env.DATOS.get("proy:" + c[1], "arrayBuffer"), c[2] - 1) : await env.DATOS.get("img:" + c[1], "arrayBuffer");
@@ -163,7 +192,17 @@ async function rutas(req, env) {
       } while (cursor);
       return json(todos);
     }
+    if (r.endsWith("/reportes")) {
+      const q = await env.REPORTES.prepare("SELECT t, lugar, quien, v, origen, z FROM reportes WHERE t > ? ORDER BY t DESC LIMIT 6000").bind(Math.floor(Date.now() / 1000) - 200 * 86400).all();
+      return json(q.results);
+    }
     if (req.method !== "POST") return json({ error: "metodo" }, 405);
+    if (r.endsWith("/observar")) {
+      const d = await cuerpoJson(req, 4e3), p = env.REPORTES.prepare("INSERT OR IGNORE INTO reportes (bloque, lugar, quien, t, v, origen, z) VALUES (?, ?, 'aeropuerto', ?, ?, 'aeropuerto', ?)");
+      const l = d.filter((x) => TIPOS_LUGAR.has(x.lugar) && Number.isInteger(x.t) && [0, 1, 2].includes(x.v)).slice(0, 5);
+      if (l.length) await env.REPORTES.batch(l.map((x) => p.bind(Math.floor(x.t / 900), x.lugar, x.t, x.v, JSON.stringify(x.z))));
+      return json({ ok: true });
+    }
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
       for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 28800 });
@@ -178,22 +217,25 @@ async function rutas(req, env) {
     }
     if (r.endsWith("/enviar")) {
       const d = await cuerpoJson(req, 4e4);
-      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
+      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
+        fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
       return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, hacer[x.tipo]).catch((e) => "error " + e.message))));
     }
   }
   if (req.method === "POST") {
+    if (r === "/api/reporte") return reportar(req, env);
     const d = await cuerpoJson(req);
     if (r === "/api/suscribir") {
       const s = d.sub, sigue = [...new Set(d.lugares)].filter((k) => LUGARES.includes(k)).slice(0, 4);
       if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !sigue.length) return json({ error: "datos no válidos" }, 400);
       if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
-      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen };
+      const h = d.silencio, silencio = Array.isArray(h) && h.length === 2 && h.every((x) => Number.isInteger(x) && x >= 0 && x < 24) && h[0] !== h[1] ? h : null;
+      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
       const id = await idDe(s.endpoint);
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
       const envio = nuevo ? await empujar(env, id, await avisoActual(env)) : "guardado";
-      return json({ ok: true, envio });
+      return json({ ok: true, envio, yo: persona(id) });
     }
     if (!endpointValido(d.endpoint)) return json({ error: "datos no válidos" }, 400);
     const id = await idDe(d.endpoint);
@@ -208,7 +250,12 @@ export default {
     try { return await rutas(req, env); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
   },
   // Cada 10 minutos arranca el vigilante en GitHub (si ya esta configurado).
-  async scheduled(_, env) {
+  async scheduled(ev, env) {
+    const f = new Date(ev.scheduledTime);
+    if (f.getUTCHours() === 9 && f.getUTCMinutes() < 10) {
+      const ya = Math.floor(Date.now() / 1000);
+      await env.REPORTES.batch([env.REPORTES.prepare("UPDATE reportes SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM reportes WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
+    }
     if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return;
     const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/vigia.yml/dispatches`, {
       method: "POST", body: JSON.stringify({ ref: "main" }),

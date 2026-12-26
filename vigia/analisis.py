@@ -18,6 +18,14 @@ LUGARES = {
     "cuenca": ("Cuenca", -2.8974, -79.0045),
 }
 
+# pueblos en los caminos entre esas ciudades: solo para "Mi viaje"
+EN_RUTA = {
+    "uzhcurrumi": ("Uzhcurrumi", -3.323, -79.596), "santa-isabel": ("Santa Isabel", -3.274, -79.315),
+    "giron": ("Girón", -3.161, -79.146), "saracay": ("Saracay", -3.646, -79.862),
+    "chaucha": ("Chaucha", -2.913, -79.433), "soldados": ("Soldados", -2.951, -79.235),
+    "guanazan": ("Guanazán", -3.448, -79.487),
+}
+
 UMBRAL = -52.0        # tope de nube de tormenta (grados C)
 AREA_MIN = 150.0      # km2
 RADIO = 6.0           # km: "ya esta encima"

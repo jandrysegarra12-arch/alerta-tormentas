@@ -10,21 +10,28 @@ self.addEventListener("push", (e) => {
       body: d.texto || "Toca para ver el satélite.",
       icon: "/icono-192.png",
       badge: "/insignia.png",
-      tag: "tormenta-" + (d.lugar || ""),
+      tag: (d.pregunta ? "pregunta-" : "tormenta-") + (d.lugar || ""),
       renotify: true,
       vibrate: d.nivel >= 3 ? [120, 60, 120, 60, 700, 150, 700] : [250, 120, 250],
-      data: { lugar: d.lugar },
+      actions: d.pregunta ? [{ action: "1", title: "Sí" }, { action: "0", title: "No" }] : [],
+      data: { lugar: d.lugar, pregunta: d.pregunta, yo: d.yo },
     });
-    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage({ aviso: d });
+    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage(d.pregunta ? { pregunta: d.pregunta } : { aviso: d });
   })());
 });
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const url = "/?lugar=" + encodeURIComponent(e.notification.data?.lugar || "");
+  const q = e.notification.data || {};
+  // Android y computadora: se responde sin abrir la app
+  if (q.pregunta && (e.action === "0" || e.action === "1")) {
+    e.waitUntil(fetch("/api/reporte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lugar: q.pregunta, v: +e.action, yo: q.yo, origen: "aviso" }) }).catch(() => {}));
+    return;
+  }
+  const url = `/?lugar=${encodeURIComponent(q.lugar || "")}${q.pregunta ? "&pregunta=1" : ""}`;
   e.waitUntil((async () => {
     for (const c of await self.clients.matchAll({ type: "window" })) {
-      c.postMessage({ abrir: e.notification.data?.lugar });
+      c.postMessage({ abrir: q.lugar, pregunta: q.pregunta, tocada: true });
       return c.focus();
     }
     return self.clients.openWindow(url);

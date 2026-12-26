@@ -12,12 +12,24 @@ Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a 
 ## Fuentes que se comparan
 - **Satélite GOES-19**: nubes (infrarrojo) y rayos (GLM), cada 10 minutos.
 - **INAMHI**: advertencias oficiales vigentes por ciudad, desde su canal registrado en la OMM; también se envían como aviso.
-- **Aeropuerto de Santa Rosa (SERO)**: lluvia y temperatura observadas en tierra.
+- **Aeropuertos de Santa Rosa (SERO) y Cuenca (SECU)**: lluvia y temperatura observadas en tierra.
+- **Reportes de la gente**: respuestas a "¿Está lloviendo?" desde la app o la notificación.
 - **10 modelos de pronóstico**: ECMWF, ECMWF AIFS, GFS, AIGFS, ICON, GEM, ARPEGE, UKMO, JMA y CMA, a través de Open-Meteo.
+
+## Corrección automática
+Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veía el satélite en ese momento (`vigia/ajuste.py`):
+- **Al instante:** las respuestas de los últimos 40 minutos cambian la estimación de la ciudad y se diluyen después. Si varias personas dicen que no llueve y no hay rayos a 15 km, no se avisa como tormenta.
+- **A largo plazo:** con al menos 25 casos en 6 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
+- Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
 
 ## Precisión
 **Probabilidad de lluvia.** Se corrige con 1 014 horas observadas en el aeropuerto de Santa Rosa (octubre a diciembre de 2026). En
 validación cruzada, cuando indica 10 a 20 % llovió el 18 % de las horas; con 20 a 35 %, el 23 %. En otras ciudades se usa el mismo ajuste.
+
+**Lluvia ahora y en la próxima hora.** Parte de 643 observaciones de los aeropuertos de Santa Rosa y Cuenca (septiembre a diciembre de
+2026) comparadas con el satélite de esa hora. En validación cruzada distingue lluvia de no lluvia con un AUC de 0,80 en Santa Rosa y 0,73
+en Cuenca. Con nube de tormenta encima llovió en el 26 % de los casos; con rayos a menos de 15 km, en el 91 % (11 casos). Hay pocos
+casos con probabilidad mayor al 30 % y ahí tiende a exagerar: eso es lo que deben corregir los reportes.
 
 **Proyección a 60 minutos.** Una regresión estima cómo crece o se disipa cada nube, además de desplazarla. En 12 casos de noviembre y
 diciembre de 2026, con validación cruzada, el error dentro de las tormentas a 60 minutos bajó de 14,6 a 9,7 °C frente a solo desplazar
@@ -27,18 +39,18 @@ la imagen, y la coincidencia del área de tormenta subió de 0,50 a 0,62.
 cuando avisa una llegada en menos de 60 min acierta cerca del 70 % en toda la zona, con 5 a 10 min de error típico.
 Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima.
 
-**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si continúa, y final después de 30 minutos sin tormenta.
+**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si continúa, final después de 30 minutos sin tormenta y rayo a 5 km o menos del centro de la ciudad (la posición del satélite tiene varios kilómetros de error). Con horas de silencio solo pasan las tormentas fuertes y las advertencias del INAMHI.
 
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 
 ## Instalar tu propia copia
 - Servidor: en `app/`, crear `.dev.vars` con `VAPID_PRIVADA` (clave P-256 en formato JWK) y `CLAVE_VIGIA`, y ejecutar
-  `wrangler deploy --secrets-file .dev.vars`. Cambiar `ORIGEN` en `wrangler.jsonc`.
+  `wrangler deploy --secrets-file .dev.vars`. Antes, crear la base con `wrangler d1 create alerta-reportes`, poner su id en `wrangler.jsonc` y ejecutar `wrangler d1 execute alerta-reportes --remote --file reportes.sql`. Cambiar `ORIGEN` en `wrangler.jsonc`.
 - Enlace corto (opcional): copiar `app/public/*`, `_worker.js` y `_routes.json` a `app/enlace/dist` y ejecutar `wrangler pages deploy` allí.
 - Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
 
 ## Datos y créditos
 GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
 [Sentinel-2 cloudless 2016](https://s2maps.eu) de EOX IT Services GmbH (contiene datos Copernicus Sentinel modificados, CC BY 4.0) ·
-MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
+rutas de Mi viaje: OpenStreetMap (ODbL) con OSRM · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.
