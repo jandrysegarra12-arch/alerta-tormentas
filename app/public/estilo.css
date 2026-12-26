@@ -177,6 +177,12 @@ footer { margin-top: 26px; text-align: center; font-size: .74rem; color: #6d757a
 
 .velo { position: fixed; inset: 0; z-index: 20; background: #000a; display: flex; align-items: flex-end; justify-content: center; padding: 10px 10px calc(10px + var(--abajo)); animation: ver .18s; }
 .hoja { width: 100%; max-width: 460px; max-height: 92dvh; overflow-y: auto; background: var(--alto); border-radius: 14px; padding: 22px 20px 14px; animation: subir .24s cubic-bezier(.2,.9,.3,1); }
+.velo.medio { align-items: center; }
+.medio .hoja { text-align: center; padding-top: 26px; }
+.opciones { display: grid; gap: 10px; margin: 18px 0 4px; }
+.opciones button { min-height: 54px; border: 1px solid #4a5257; border-radius: 10px; background: none; font-size: 1.08rem; font-weight: 600; }
+.opciones button[aria-pressed="true"] { background: var(--texto); border-color: var(--texto); color: var(--fondo); }
+.opciones button:disabled:not([aria-pressed="true"]) { opacity: .5; }
 .hoja h2 { font-size: 1.4rem; margin-bottom: 4px; text-wrap: balance; }
 .hoja p { color: var(--suave); }
 .hoja h3 { margin: 18px 0 8px; }

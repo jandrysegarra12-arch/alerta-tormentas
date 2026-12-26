@@ -343,8 +343,8 @@ function pintarGente() {
   const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
   $("secGente").hidden = !encima || ya;
   if (!encima || ya) return;
-  $("prGente").textContent = `¿Está lloviendo en ${LUGARES[lugar][0]}?`;
-  $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta corrige la estimación.";
+  $("prGente").textContent = `¿Está lloviendo justo ahora en ${LUGARES[lugar][0]}?`;
+  $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta nos ayuda a mejorar el pronóstico.";
 }
 async function reportar(k, v, origen = "app") {
   const r = await mandar("/api/reporte", { lugar: k, v, yo: yo(), origen });
@@ -365,12 +365,24 @@ const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), 
 // se abre al tocar la notificacion que pregunta
 function hojaPregunta(k) {
   if (!LUGARES[k]) return;
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo en ${LUGARES[k][0]}?</h2><p>Tu respuesta corrige la estimación para todos.</p><div class="tres" id="hResp"><button data-v="0">No</button><button data-v="1">Llueve poco</button><button data-v="2">Llueve fuerte</button></div><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    try { await reportar(k, +b.dataset.v, "aviso"); $("hEst").textContent = "Registrado. Gracias."; setTimeout(cerrar, 1200); } catch (x) { $("hEst").textContent = "No se registró: " + x.message; }
+    const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
+    try { await reportar(k, +b.dataset.v, "aviso"); $("hEst").textContent = "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
+    catch (x) { $("hEst").textContent = "No se registró: " + x.message; l.forEach((x) => (x.disabled = false)); b.removeAttribute("aria-pressed"); }
   };
   $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
+}
+
+// la notificacion tocada queda anotada: si el telefono abre la app sin pasarle el mensaje, la pregunta sale igual
+async function preguntaTocada() {
+  try {
+    const c = await caches.open("tocada"), r = await c.match("/tocada"); if (!r) return;
+    await c.delete("/tocada");
+    const { k, t } = await r.json();
+    if (Date.now() - t < 10 * MIN && !$("hResp")?.offsetParent) hojaPregunta(k);
+  } catch {}
 }
 
 /* ---------- mi viaje ---------- */
@@ -566,7 +578,7 @@ function avisoDentro(a) {
 $("banner").onclick = () => ($("banner").hidden = true);
 
 /* ---------- mensajes superpuestos ---------- */
-const hoja = (html) => { $("hojaCuerpo").innerHTML = html; $("velo").hidden = false; };
+const hoja = (html, medio) => { $("hojaCuerpo").innerHTML = html; $("velo").classList.toggle("medio", !!medio); $("velo").hidden = false; };
 const cerrar = () => { $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
 $("velo").onclick = (e) => { if (e.target === $("velo")) cerrar(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
@@ -774,15 +786,16 @@ if ("serviceWorker" in navigator) {
     if (e.data.aviso) { avisoDentro(e.data.aviso); actualizar(); }
     if (LUGARES[e.data.abrir]) elegir(e.data.abrir);
     if (e.data.tocada) entrar(true);
-    if (e.data.pregunta) hojaPregunta(e.data.pregunta);
+    if (e.data.pregunta) { hojaPregunta(e.data.pregunta); if (e.data.tocada) preguntaTocada(); }
   });
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "4") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000);
-document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(); entrar(false); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(); entrar(false); preguntaTocada(); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
 const preguntan = new URLSearchParams(location.search).get("pregunta");
 entrar(!!pedido);
 if (pedido) history.replaceState(null, "", "/");
+preguntaTocada();
 if (preguntan && LUGARES[pedido]) { hojaPregunta(pedido); }
 else if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => { pedirAvisos(false); pedirUbicacion(); }, 1500);

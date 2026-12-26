@@ -30,6 +30,7 @@ self.addEventListener("notificationclick", (e) => {
   }
   const url = `/?lugar=${encodeURIComponent(q.lugar || "")}${q.pregunta ? "&pregunta=1" : ""}`;
   e.waitUntil((async () => {
+    if (q.pregunta) await caches.open("tocada").then((c) => c.put("/tocada", new Response(JSON.stringify({ k: q.pregunta, t: Date.now() })))).catch(() => {});
     for (const c of await self.clients.matchAll({ type: "window" })) {
       c.postMessage({ abrir: q.lugar, pregunta: q.pregunta, tocada: true });
       return c.focus();

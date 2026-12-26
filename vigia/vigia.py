@@ -350,12 +350,12 @@ def decidir_avisos(estado, previo, ahora):
             if k not in con_aviso:  # si sale el de tormenta, ese ya dice a cuantos km cayo
                 envios.append(dict(tipo="rayo", lugar=k, nivel=2, km=e["rayo_km"], titulo=f"Rayo a {max(1, round(e['rayo_km']))} km de {LUGARES[k][0]}",
                                    texto="Registrado por satélite en los últimos minutos. Conviene quedarse bajo techo, lejos de árboles y estructuras metálicas."))
-        # se pregunta una sola vez por tormenta, de dia, cuando ya esta encima y diez minutos despues del aviso como minimo
+        # se pregunta una sola vez por tormenta, a cualquier hora (respeta las horas de silencio de cada quien), cuando ya esta encima y diez minutos despues del aviso como minimo
         de = mem[k].get("desde")
-        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and local.hour >= 6 and k not in con_aviso:
+        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and k not in con_aviso:
             q["preg_de"] = de
             envios.append(dict(tipo="pregunta", lugar=k, nivel=0, desde=int(datetime.fromisoformat(de).timestamp()),
-                               titulo=f"¿Está lloviendo en {LUGARES[k][0]}?", texto="Toca y responde sí o no. Tu respuesta corrige el aviso."))
+                               titulo=f"¿Está lloviendo justo ahora en {LUGARES[k][0]}?", texto="Toca y responde. Nos ayuda a mejorar el pronóstico."))
         otros[k] = q
     estado["otros"] = otros
     vistas = dict((previo or {}).get("inamhi_avisadas") or {})
