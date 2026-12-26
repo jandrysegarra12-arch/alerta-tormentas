@@ -49,6 +49,21 @@ const publica = (jwk) => b64u(unir(new Uint8Array([4]), deB64(jwk.x), deB64(jwk.
 
 const lista = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " y " + n.at(-1));
 
+// "las 19:20" en hora de Ecuador, redondeada a 10 minutos
+const hora = (t) => { const d = new Date((Math.round(t / 600) * 600 - 18000) * 1000), h = d.getUTCHours(); return `${h === 1 ? "la" : "las"} ${h || "00"}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+// Una frase por situacion: si varias ciudades tienen la misma tormenta (30 min de diferencia o menos) se dice una sola vez.
+function frases(con) {
+  const g = [], cerca = (a, b) => (a == null || b == null ? a == b : Math.abs(a - b) <= 1800);
+  for (const l of con) {
+    const x = g.find((q) => q.tipo === l.tipo && (l.ini ? q.ini && q.abierto === l.abierto && cerca(q.ini, l.ini) && cerca(q.fin, l.fin) : q.frase === (l.frase || l.texto)));
+    if (!x) { g.push({ tipo: l.tipo, ini: l.ini, fin: l.fin, abierto: l.abierto, frase: l.frase || l.texto, n: [l.nombre] }); continue; }
+    x.n.push(l.nombre);
+    if (!l.ini) continue;
+    x.ini = Math.min(x.ini, l.ini); if (l.fin) x.fin = Math.max(x.fin, l.fin);
+    x.frase = `Desde ${hora(x.ini)}${!x.fin ? ". Aún no se puede estimar a qué hora termina." : x.abierto ? `. Continuará al menos hasta ${hora(x.fin)}.` : ` hasta ${hora(x.fin)} aproximadamente.`}`;
+  }
+  return g.length === 1 ? g[0].frase : g.map((x) => `${lista(x.n)}: ${x.frase[0].toLowerCase()}${x.frase.slice(1)}`).join("\n");
+}
 // Un solo aviso para todas las ciudades que sigue la persona.
 export function componer(claves, lugares, minimo) {
   const todos = claves.map((k) => lugares[k]).filter(Boolean);
@@ -58,8 +73,8 @@ export function componer(claves, lugares, minimo) {
   if (con.length === 1) return { titulo: con[0].titulo, texto: con[0].texto, nivel };
   const aqui = con.filter((l) => l.tipo === "aqui").map((l) => l.nombre), viene = con.filter((l) => l.tipo === "viene").map((l) => l.nombre);
   const titulo = !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
-  const iguales = con.every((l) => l.texto === con[0].texto);
-  return { titulo, texto: iguales ? con[0].texto : con.map((l) => `${l.nombre}: ${l.texto}`).join("\n"), nivel };
+  const r = con.filter((l) => l.rayos30 && l.rayo_km != null).sort((a, b) => a.rayo_km - b.rayo_km)[0];
+  return { titulo, texto: frases(con) + (r ? `\nRayo más cercano: a ${Math.max(1, Math.round(r.rayo_km))} km de ${r.nombre}.` : ""), nivel };
 }
 
 function componerResumen(claves, resumen) {
@@ -72,6 +87,7 @@ export function componerFin(claves, fin, minimo) {
   const l = claves.map((k) => fin[k]).filter((x) => x && x.nivel >= minimo);
   if (!l.length) return null;
   if (l.length === 1) return { titulo: l[0].titulo, texto: l[0].texto, nivel: 0 };
+  if (l.every((x) => x.texto === l[0].texto && x.nombre && x.titulo.startsWith("Terminó"))) return { titulo: `Terminó la tormenta en ${lista(l.map((x) => x.nombre))}`, texto: l[0].texto, nivel: 0 };
   return { titulo: "Fin de la tormenta", texto: l.map((x) => `${x.titulo}. ${x.texto}`).join("\n"), nivel: 0 };
 }
 // Una advertencia suele cubrir varias ciudades: se manda la mas grave una sola vez.

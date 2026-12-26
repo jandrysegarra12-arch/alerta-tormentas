@@ -116,7 +116,7 @@ def reloj(ahora, mins):
 def mensaje(nombre, e, ahora, desde=None):
     """Situacion (tipo), titulo y texto en palabras simples para una ciudad. desde: hora en que empezo."""
     d = e.get("dura")
-    ray = f" Rayo a {max(1, round(e['rayo_km']))} km." if e["rayos30"] and e["rayo_km"] <= 5 else " Hay rayos cerca." if e["rayos30"] else ""
+    ray = f" Rayo más cercano: a {max(1, round(e['rayo_km']))} km." if e["rayos30"] else ""
     if e.get("resto"):
         return "nada", f"Sin tormenta en {nombre}", "Nubosidad residual, con posible llovizna."
     if e["eta"] == 0:
@@ -124,11 +124,16 @@ def mensaje(nombre, e, ahora, desde=None):
         t = (f"{ini}. Aún no se puede estimar a qué hora termina." if e.get("brote") or not d
              else f"{ini}. Continuará al menos hasta {reloj(ahora, 120)}." if e.get("dura_min")
              else f"{ini} hasta {reloj(ahora, max(d, 20))} aproximadamente.")
+        # el servidor usa estos datos para no repetir la misma frase cuando la tormenta cubre varias ciudades
+        sin_fin = bool(e.get("brote") or not d)
+        fin = None if sin_fin else ahora + timedelta(minutes=120 if e.get("dura_min") else max(d, 20))
+        e.update(frase=t, ini=int((desde or ahora).timestamp()), fin=int(fin.timestamp()) if fin else None, abierto=bool(e.get("dura_min")) and not sin_fin)
         return "aqui", f"Tormenta en {nombre}", t + ray
     if e["eta"]:
         t = (f"Llegaría a {reloj(ahora, e['eta'])} y duraría hasta {reloj(ahora, e['eta'] + max(d, 20))} aproximadamente."
              if d and not e.get("brote") and not e.get("dura_min") else f"Llegaría a {reloj(ahora, e['eta'])} aproximadamente.")
-        return "viene", f"Tormenta en camino a {nombre}", f"{t} Está a {e['dist']} km.{ray}"
+        e["frase"] = f"{t} Está a {e['dist']} km."
+        return "viene", f"Tormenta en camino a {nombre}", e["frase"] + ray
     if e["nivel"] == 3:
         return "aqui", f"Actividad eléctrica cerca de {nombre}", f"Rayo más cercano: {e['rayo_km']:.0f} km."
     if e["nivel"] == 1:
@@ -233,8 +238,8 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=()):
             elif o and o["lluvia"] <= 1 and (ahora - datetime.fromisoformat(o["hora"])).total_seconds() < 3000:
                 mm60 = [min(v, 2.0) if i < 3 else v for i, v in enumerate(mm60)]
             e.update(h60=[int(round(100 * q)) for q in p60], mm60=[round(v, 1) for v in mm60], frase60=frase_hora(p60, ahora))
-            if e["tipo"] == "aqui" and e["eta"] == 0:
-                e["texto"] += f" Probabilidad de lluvia ahora: {e['h60'][0]} %."
+            if e["tipo"] == "aqui" and gente["si"] >= 2 and gente["si"] * 2 > gente["n"]:
+                e["frase60"] = f"Lluvia confirmada por {gente['si']} personas. " + e["frase60"]
             # la gente o el aeropuerto dicen que no llueve y no hay rayos: no se avisa como tormenta
             if e["tipo"] == "aqui" and empuje <= -1.8 and e["rayos15"] == 0 and p60[0] < 0.15:
                 e.update(nivel=1, tipo="nada", mmh=0.0, titulo=f"Sin lluvia en {n}",
@@ -311,7 +316,7 @@ def decidir_avisos(estado, previo, ahora):
         elif m["nivel"]:
             m = {**m, "calma": m.get("calma", 0) + 1}
             if m["calma"] >= 3:  # tres lecturas seguidas (media hora) sin tormenta: se avisa el final
-                envios.append(dict(tipo="fin", lugar=k, nivel=m["nivel"], **final(LUGARES[k][0], m)))
+                envios.append(dict(tipo="fin", lugar=k, nombre=LUGARES[k][0], nivel=m["nivel"], **final(LUGARES[k][0], m)))
                 m = {"nivel": 0, "hora": None, "calma": 0}
         mem[k] = m
     otros, local = dict((previo or {}).get("otros") or {}), ahora.astimezone(EC)
@@ -440,7 +445,7 @@ def revisar():
         lote = []
         for u in api("/api/vigia/suscriptores"):
             lote += [dict(id=u["id"], tipo=t) for t in para(u, envios, ahora.astimezone(EC).hour)]
-        lugares = {k: {q: e[q] for q in ("tipo", "nivel", "nombre", "titulo", "texto")} for k, e in estado["lugares"].items()}
+        lugares = {k: {q: e.get(q) for q in ("tipo", "nivel", "nombre", "titulo", "texto", "frase", "ini", "fin", "abierto", "rayos30", "rayo_km")} for k, e in estado["lugares"].items()}
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}

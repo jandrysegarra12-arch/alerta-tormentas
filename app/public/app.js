@@ -229,6 +229,7 @@ function resumen(k) {
     f.push(en ? ["Lluvia prevista", l.replace("Desde ahora hasta las", "Hasta")] : ["Próxima lluvia", l || "Sin lluvia en 7 días"]);
     if (e.dist != null && !e.resto) f.push(["Tormenta cercana", `${e.dist} km ${ABREV[e.donde] || ""}`]);
   }
+  if (alerta && e.rayos30) f.push(["Rayo más cercano", `${Math.max(1, Math.round(e.rayo_km))} km`]);
   if (alerta && mov) f.push(["Movimiento", mov]);
   if (alerta && e.tend != null) f.push(["Tendencia", e.tend > 0 ? "En aumento" : e.tend < 0 ? "Debilitándose" : "Estable"]);
   const a = estado.aeropuertos?.[k];
