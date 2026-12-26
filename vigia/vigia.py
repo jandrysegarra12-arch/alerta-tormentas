@@ -105,24 +105,24 @@ def cuanto(mm):
 def reloj(ahora, mins):
     """Hora local redondeada a 10 minutos."""
     t = ahora.astimezone(EC) + timedelta(minutes=mins + 5)
-    return f"{'la' if t.hour == 1 else 'las'} {t.hour}:{t.minute // 10}0"
+    return f"{'la' if t.hour == 1 else 'las'} {t.hour or '00'}:{t.minute // 10}0"
 
 
-def mensaje(nombre, e, ahora):
-    """Situacion (tipo), titulo y texto en palabras simples para una ciudad."""
+def mensaje(nombre, e, ahora, desde=None):
+    """Situacion (tipo), titulo y texto en palabras simples para una ciudad. desde: hora en que empezo."""
     d = e.get("dura")
-    ray = f" {e['rayos30']} rayo{'s' if e['rayos30'] > 1 else ''} cerca." if e["rayos30"] else ""
+    ray = " Hay rayos cerca." if e["rayos30"] else ""
     if e.get("resto"):
         return "nada", f"Sin tormenta en {nombre}", "Nubosidad residual, con posible llovizna."
     if e["eta"] == 0:
-        t = ("En desarrollo rápido, sin hora de fin estimable." if e.get("brote") or not d
-             else "Sistema casi estacionario. Duración estimada: más de 2 h." if e.get("dura_min")
-             else f"Fin estimado: antes de {reloj(ahora, 30)}." if d <= 20
-             else f"Fin estimado: {reloj(ahora, d).split()[1]}.")
+        ini = f"Desde {reloj(desde or ahora, 0)}"
+        t = (f"{ini}. Aún no se puede estimar a qué hora termina." if e.get("brote") or not d
+             else f"{ini}. Continuará al menos hasta {reloj(ahora, 120)}." if e.get("dura_min")
+             else f"{ini} hasta {reloj(ahora, max(d, 20))} aproximadamente.")
         return "aqui", f"Tormenta en {nombre}", t + ray
     if e["eta"]:
-        t = (f"Lluvia probable entre {reloj(ahora, e['eta'])} y {reloj(ahora, e['eta'] + max(d, 20))}."
-             if d and not e.get("brote") and not e.get("dura_min") else f"Llegada estimada: {reloj(ahora, e['eta']).split()[1]}.")
+        t = (f"Llegaría a {reloj(ahora, e['eta'])} y duraría hasta {reloj(ahora, e['eta'] + max(d, 20))} aproximadamente."
+             if d and not e.get("brote") and not e.get("dura_min") else f"Llegaría a {reloj(ahora, e['eta'])} aproximadamente.")
         return "viene", f"Tormenta en camino a {nombre}", f"{t} Está a {e['dist']} km.{ray}"
     if e["nivel"] == 3:
         return "aqui", f"Actividad eléctrica cerca de {nombre}", f"Rayo más cercano: {e['rayo_km']:.0f} km."
@@ -176,7 +176,8 @@ def analizar(ahora, con_pronostico=None, previo=None):
         if k == "santa-rosa" and aer and aer["lluvia"] <= 1 and (ahora - datetime.fromisoformat(aer["hora"])).total_seconds() < 3000:
             e["mmh"] = min(e["mmh"], 2.0)
         e["nombre"], e["lat"], e["lon"] = n, la, lo
-        e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora)
+        inicio = (((previo or {}).get("avisos") or {}).get(k) or {}).get("desde")
+        e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora, inicio and datetime.fromisoformat(inicio))
         lugares[k] = e
     ve, vn = flujo(imgs)
     hist, ini = contar_rayos(previo, todos, desde, ahora)
@@ -217,8 +218,18 @@ def codigo(f):
     return base64.b64encode(np.array(f, np.int8).tobytes()).decode()
 
 
+def final(nombre, m):
+    """Aviso de cierre: distingue la tormenta que paso por la ciudad de la que nunca llego."""
+    if not m.get("desde"):
+        return dict(titulo=f"{nombre}: la tormenta no llegó", texto="Se debilitó o cambió de dirección. Se avisará si hay otra.")
+    a, b = (datetime.fromisoformat(m[q]).astimezone(EC) for q in ("desde", "ultima"))
+    d = round((b - a).total_seconds() / 600) * 10
+    dura = "" if d < 20 else f" Duró {d} min." if d < 60 else f" Duró {d // 60} h{f' {d % 60} min' if d % 60 else ''}."
+    return dict(titulo=f"Terminó la tormenta en {nombre}", texto=f"Sin actividad desde las {b:%H:%M}.{dura} Puede quedar llovizna.")
+
+
 def decidir_avisos(estado, previo, ahora):
-    """Que avisos salen ahora. Evita repetir: solo si sube el nivel o pasaron 3 horas."""
+    """Que avisos salen ahora. Evita repetir: solo si sube el nivel, pasaron 3 horas o termino."""
     mem = dict((previo or {}).get("avisos") or {})
     envios = []
     for k, e in estado["lugares"].items():
@@ -227,12 +238,15 @@ def decidir_avisos(estado, previo, ahora):
         if e["nivel"] >= 2:
             if e["nivel"] > m["nivel"] or hace >= 180:
                 envios.append(dict(tipo="tormenta", lugar=k, nivel=e["nivel"]))
-                m = {"nivel": e["nivel"], "hora": ahora.isoformat(timespec="seconds"), "calma": 0}
+                m = {**m, "nivel": e["nivel"], "hora": ahora.isoformat(timespec="seconds"), "calma": 0}
             else:
                 m = {**m, "calma": 0}
+            if e.get("eta") == 0:
+                m = {**m, "desde": m.get("desde") or ahora.isoformat(timespec="seconds"), "ultima": ahora.isoformat(timespec="seconds")}
         elif m["nivel"]:
             m = {**m, "calma": m.get("calma", 0) + 1}
-            if m["calma"] >= 6:  # una hora sin tormenta: la siguiente vuelve a avisar
+            if m["calma"] >= 3:  # tres lecturas seguidas (media hora) sin tormenta: se avisa el final
+                envios.append(dict(tipo="fin", lugar=k, nivel=m["nivel"], **final(LUGARES[k][0], m)))
                 m = {"nivel": 0, "hora": None, "calma": 0}
         mem[k] = m
     vistas = dict((previo or {}).get("inamhi_avisadas") or {})
@@ -302,6 +316,8 @@ def revisar():
             suyos = set(u.get("lugares") or [u.get("lugar")])
             if any(e["tipo"] == "tormenta" and e["lugar"] in suyos and e["nivel"] >= u.get("minimo", 2) for e in envios):
                 lote.append(dict(id=u["id"], tipo="tormenta"))
+            elif any(e["tipo"] == "fin" and e["lugar"] in suyos and e["nivel"] >= u.get("minimo", 2) for e in envios):
+                lote.append(dict(id=u["id"], tipo="fin"))
             if u.get("resumen") and any(e["tipo"] == "resumen" and e["lugar"] in suyos for e in envios):
                 lote.append(dict(id=u["id"], tipo="resumen"))
             if any(e["tipo"] == "inamhi" and e["lugar"] in suyos for e in envios):
@@ -309,8 +325,9 @@ def revisar():
         lugares = {k: {q: e[q] for q in ("tipo", "nivel", "nombre", "titulo", "texto")} for k, e in estado["lugares"].items()}
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
+        fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

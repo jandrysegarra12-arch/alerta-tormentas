@@ -67,6 +67,13 @@ function componerResumen(claves, resumen) {
   if (r.length < 2) return r[0] && { titulo: r[0].titulo, texto: r[0].texto, nivel: 0 };
   return { titulo: "Pronóstico de lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
 }
+// Final de la tormenta. Si termino en varias ciudades a la vez va en un solo aviso.
+export function componerFin(claves, fin, minimo) {
+  const l = claves.map((k) => fin[k]).filter((x) => x && x.nivel >= minimo);
+  if (!l.length) return null;
+  if (l.length === 1) return { titulo: l[0].titulo, texto: l[0].texto, nivel: 0 };
+  return { titulo: "Fin de la tormenta", texto: l.map((x) => `${x.titulo}. ${x.texto}`).join("\n"), nivel: 0 };
+}
 // Una advertencia suele cubrir varias ciudades: se manda la mas grave una sola vez.
 export function componerInamhi(claves, adv) {
   const l = claves.map((k) => adv[k]).filter(Boolean);
@@ -171,7 +178,7 @@ async function rutas(req, env) {
     }
     if (r.endsWith("/enviar")) {
       const d = await cuerpoJson(req, 4e4);
-      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
+      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
       return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, hacer[x.tipo]).catch((e) => "error " + e.message))));
     }
   }

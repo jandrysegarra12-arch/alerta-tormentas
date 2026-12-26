@@ -27,6 +27,8 @@ la imagen, y la coincidencia del área de tormenta subió de 0,50 a 0,62.
 cuando avisa una llegada en menos de 60 min acierta cerca del 70 % en toda la zona, con 5 a 10 min de error típico.
 Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima.
 
+**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si continúa, y final después de 30 minutos sin tormenta.
+
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 
 ## Instalar tu propia copia

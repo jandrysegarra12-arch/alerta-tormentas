@@ -415,13 +415,14 @@ function hojaInstalarIOS() {
 function hojaActivar() {
   const activo = activos();
   hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "Recibir avisos de tormenta"}</h2>
-    <p>${activo ? "Activados en este dispositivo." : "La notificación llega aunque la app esté cerrada."}</p>
+    <p>${activo ? `Activados en este dispositivo.${estado ? ` Última revisión del satélite: ${hhmm(estado.hora)}.` : ""}` : "La notificación llega aunque la app esté cerrada."}</p>
+    <p>Avisa cuando una tormenta va hacia tu ciudad, cuando empieza o se intensifica, cada 3 horas si continúa y cuando termina.</p>
     <h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}
     <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>
     <button class="principal" id="hSi">${activo ? "Guardar" : "Activar avisos"}</button>
-    ${activo ? '<button class="segundo" id="hProbar">Enviarme un aviso de prueba</button><button class="segundo" id="hSonido">Escuchar el sonido</button><button class="segundo" id="hBaja">Desactivar avisos</button>' : '<button class="segundo" id="hNo">Ahora no</button>'}
-    <p class="fino">Estimación automática por satélite. No reemplaza los avisos del INAMHI.</p>
+    ${activo ? '<button class="segundo" id="hProbar">Enviarme un aviso de prueba</button><button class="segundo" id="hSonido">${esIOS ? "Escuchar el sonido con la app abierta" : "Escuchar el sonido"}</button><button class="segundo" id="hBaja">Desactivar avisos</button>' : '<button class="segundo" id="hNo">Ahora no</button>'}
+    <p class="fino">${esIOS ? "En iPhone, con la app cerrada, los avisos usan el sonido del sistema. " : ""}Estimación automática por satélite. No reemplaza los avisos del INAMHI.</p>
     <p class="resultado" id="hTxt" aria-live="polite"></p>`);
   const aplicar = cuidarFichas(), decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
   $("hSi").onclick = async () => {
