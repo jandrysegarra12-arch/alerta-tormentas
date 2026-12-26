@@ -22,6 +22,18 @@ Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veí
 - **A largo plazo:** con al menos 25 casos en 6 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
 - Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
 
+## Revisión con IA
+Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la evidencia y un modelo de lenguaje abierto (gpt-oss-120b en Cloudflare Workers AI, dentro de la cuota gratuita) razona qué ocurre y decide: quitar la tormenta de esa ciudad, confirmar la lluvia o no cambiar nada.
+- **Qué consulta:** reportes con su antigüedad y fiabilidad, satélite, rayos, aeropuertos de Santa Rosa, Cuenca, Tumbes y Guayaquil, Yr (Noruega), World Weather Online, Open-Meteo, INAMHI, reportes de ciudades vecinas y qué pasó antes con nubes parecidas.
+- **Límites:** nunca quita un aviso con rayos a menos de 15 km ni con el reporte de una sola persona sin un aeropuerto que lo respalde; no afirma que llueve si la mayoría dice que no. Si la IA no responde, se usa la regla fija.
+- **Prueba:** 14 situaciones escritas a mano con respuesta esperada; acertó 13 en la última pasada. No es una medición con tormentas reales.
+- La decisión y su explicación se ven en la app. No lee los comentarios de las calificaciones.
+
+## Privacidad y consumo
+- La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono.
+- Con la app cerrada no se ejecuta nada en el teléfono: las notificaciones las envía el servidor. Abierta, pide datos solo cuando puede haber una imagen nueva.
+- Para contar entradas se usa un identificador al azar por dispositivo, sin nombre ni dirección IP (solo una huella diaria que se borra a los dos días).
+
 ## Precisión
 **Probabilidad de lluvia.** Se corrige con 1 014 horas observadas en el aeropuerto de Santa Rosa (octubre a diciembre de 2026). En
 validación cruzada, cuando indica 10 a 20 % llovió el 18 % de las horas; con 20 a 35 %, el 23 %. En otras ciudades se usa el mismo ajuste.
@@ -45,12 +57,12 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 
 ## Instalar tu propia copia
 - Servidor: en `app/`, crear `.dev.vars` con `VAPID_PRIVADA` (clave P-256 en formato JWK) y `CLAVE_VIGIA`, y ejecutar
-  `wrangler deploy --secrets-file .dev.vars`. Antes, crear la base con `wrangler d1 create alerta-reportes`, poner su id en `wrangler.jsonc` y ejecutar `wrangler d1 execute alerta-reportes --remote --file reportes.sql`. Cambiar `ORIGEN` en `wrangler.jsonc`.
+  `wrangler deploy --secrets-file .dev.vars`. Antes, crear la base con `wrangler d1 create alerta-reportes`, poner su id en `wrangler.jsonc` y ejecutar `wrangler d1 execute alerta-reportes --remote --file reportes.sql`. Cambiar `ORIGEN` en `wrangler.jsonc`. El panel privado se activa guardando en KV la clave `dueno` con el id de tu suscripción (`sub:...`).
 - Enlace corto (opcional): copiar `app/public/*`, `_worker.js` y `_routes.json` a `app/enlace/dist` y ejecutar `wrangler pages deploy` allí.
 - Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
 
 ## Datos y créditos
-GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
+GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
 [Sentinel-2 cloudless 2016](https://s2maps.eu) de EOX IT Services GmbH (contiene datos Copernicus Sentinel modificados, CC BY 4.0) ·
 rutas de Mi viaje: OpenStreetMap (ODbL) con OSRM · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.

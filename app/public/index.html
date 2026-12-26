@@ -22,10 +22,15 @@
   <div id="mapa"></div>
   <header>
     <nav id="misCiudades" aria-label="Mis ciudades"></nav>
+    <button id="btnPanel" class="icono" aria-label="Panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7m7 7V4m7 16v-10"/></svg></button>
     <button id="btnAvisos" class="icono" aria-label="Avisos">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i id="punto" hidden></i>
     </button>
   </header>
+  <div id="sobreMapa">
+    <button id="btnProy" class="pildora" hidden>Ver proyección</button>
+    <button id="btnYo" class="icono" aria-label="Mi ubicación" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+  </div>
   <div id="control">
     <button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
     <div class="linea">
@@ -45,6 +50,7 @@
   <section id="alerta" aria-live="polite">
     <h2 id="titular">Leyendo el satélite</h2>
     <p id="detalle"></p>
+    <p id="revision" hidden></p>
     <dl id="datos" class="datos"></dl>
     <button id="btnInforme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M6 11H4v10h16V11h-2"/></svg>Compartir informe en video</button>
   </section>
@@ -63,6 +69,7 @@
   <section id="secRayos" hidden>
     <h3>Rayos</h3>
     <p id="frRayos"></p>
+    <p id="rayoYo" hidden></p>
     <dl id="numRayos" class="datos"></dl>
     <div id="barRayos"></div>
   </section>
@@ -79,6 +86,7 @@
   </section>
   <section id="secDias" hidden><h3>7 días</h3><div id="dias"></div></section>
   <section id="secModelos" hidden><h3 id="titModelos"></h3><div id="modelos"></div></section>
+  <button id="btnCalificar">Calificar la app</button>
   <footer>Elaborado por Jandry</footer>
 </main>
 

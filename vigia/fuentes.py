@@ -91,6 +91,20 @@ def aeropuertos(ahora):
     return salida
 
 
+ESTACIONES = {"SERO": "Santa Rosa", "SECU": "Cuenca", "SPME": "Tumbes (Peru)", "SEGU": "Guayaquil"}
+
+
+def estaciones(ahora):
+    """Las dos ultimas observaciones de cada aeropuerto cercano, para la revision de reportes."""
+    d = json.loads(sat.pedir(f"https://aviationweather.gov/api/data/metar?ids={','.join(ESTACIONES)}&format=json&hours=3") or b"[]")
+    salida = {}
+    for m in sorted(d, key=lambda x: -x["obsTime"]):
+        l = salida.setdefault(ESTACIONES.get(m["icaoId"], "otro"), [])
+        if len(l) < 2:
+            l.append(dict(hora=f"{datetime.fromtimestamp(m['obsTime'], EC):%H:%M}", hace_min=round((ahora.timestamp() - m["obsTime"]) / 60), observado=_tiempo(m.get("wxString") or "")[0]))
+    return salida
+
+
 # ---------- pronostico: 10 modelos comparados ----------
 MODELOS = {"ecmwf_ifs025": "ECMWF", "ecmwf_aifs025_single": "ECMWF AIFS", "gfs_seamless": "GFS", "ncep_aigfs025": "AIGFS",
            "icon_seamless": "ICON", "gem_seamless": "GEM", "meteofrance_seamless": "ARPEGE", "ukmo_seamless": "UKMO",

@@ -27,12 +27,12 @@ const cielo = new Cielo();
 
 /* ---------- mapa ---------- */
 const QUIETO = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const ECUADOR = [[-81.3, -5.1], [-75.1, 1.5]], HOLGURA = { top: 62, bottom: 84, left: 6, right: 6 };
+const CERCA = 8.2; // unos 110 km a lo ancho en un celular
 const esquinas = ([o, s, e, n]) => [[o, n], [e, n], [e, s], [o, s]];
 const VACIO = { type: "FeatureCollection", features: [] };
 const limites = fetch("/base.json").then((r) => r.json());
 const mapa = new maplibregl.Map({
-  container: "mapa", bounds: ECUADOR, fitBoundsOptions: { padding: HOLGURA }, minZoom: 4.6, maxZoom: 13, maxPitch: 0,
+  container: "mapa", center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, minZoom: 4.6, maxZoom: 13, maxPitch: 0,
   pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
   style: {
     version: 8,
@@ -40,7 +40,7 @@ const mapa = new maplibregl.Map({
       fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(LIMITES.fondo) },
       eloro: { type: "image", url: "/fondo-eloro.webp", coordinates: esquinas(LIMITES.eloro) },
       limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo" },
-      rayos: { type: "geojson", data: VACIO },
+      rayos: { type: "geojson", data: VACIO }, linea: { type: "geojson", data: VACIO },
     },
     layers: [
       { id: "mar", type: "background", paint: { "background-color": "#0f2c52" } },
@@ -57,7 +57,12 @@ mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
 let listo = false, marcas = [];
 
 /* ---------- tiempo ---------- */
-let ahoraT = 0, t0 = 0, t1 = 0, andando = false, marcaReloj = 0;
+let ahoraT = 0, t0 = 0, t1 = 0, andando = false, marcaReloj = 0, meta = 0;
+// primera hora que se puede ver: el inicio de la tormenta si esta sobre la ciudad, o la ultima hora
+function inicioTormenta() {
+  const de = estado?.lugares?.[lugar]?.tipo === "aqui" && Date.parse(estado.avisos?.[lugar]?.desde || "");
+  return de && de < cielo.ultimo ? Math.max(cielo.inicio, de) : null;
+}
 const esProyeccion = () => ahoraT > cielo.ultimo + 30000;
 function ponerTiempo(t, deBarra) {
   ahoraT = Math.max(t0, Math.min(t1, t));
@@ -68,30 +73,39 @@ function ponerTiempo(t, deBarra) {
   if ($("tipoImg").textContent !== tipo) $("tipoImg").textContent = tipo;
   const enVivo = Math.abs(ahoraT - cielo.ultimo) < 6 * MIN;
   if (enVivo !== ponerTiempo.vivo && listo) { ponerTiempo.vivo = enVivo; verRayos(enVivo); }
+  $("btnProy").hidden = andando || t1 <= cielo.ultimo || ahoraT < cielo.ultimo - 30000 || ahoraT >= t1 - 30000;
   mapa.triggerRepaint();
 }
-const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
+const verRayos = (v) => { for (const c of ["rayos", "rayosHalo", "linea"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); if (pintarYo.km) pintarYo.km.getElement().style.visibility = v ? "" : "hidden"; };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
-function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); }
+function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); if (estado) ponerTiempo(ahoraT, true); }
 function avanzar(ahora) {
   if (!andando) return;
   const dt = Math.min(ahora - marcaReloj, 60); marcaReloj = ahora;
-  let t = ahoraT + dt * 13 * 60; // 13 minutos reales por segundo
-  if (ahoraT >= t1) { avanzar.pausa = (avanzar.pausa || 0) + dt; t = avanzar.pausa > 900 ? ((avanzar.pausa = 0), t0) : t1; }
+  // 13 minutos reales por segundo; una tormenta larga va mas rapido para no pasar de 20 segundos
+  const t = Math.min(meta, ahoraT + dt * Math.max(13, (cielo.ultimo - t0) / MIN / 20) * 60);
   ponerTiempo(t); medir(dt);
+  if (t >= meta) return parar();
   requestAnimationFrame(avanzar);
 }
 $("barra").oninput = (e) => { parar(); cielo.cargar(t0, t1).catch(() => {}); ponerTiempo(t0 + e.target.value * MIN, true); };
-$("play").onclick = async () => {
-  if (andando) return parar();
+// reproduce lo observado y se detiene en la ultima imagen; la proyeccion se ve solo si se pide
+async function reproducir(desde, hasta) {
   if (!estado) return;
   $("play").querySelector("path").setAttribute("d", ICONO.pausa); $("play").setAttribute("aria-label", "Pausar");
-  andando = true;
-  try { await cielo.cargar(t0, t1); } catch {}
+  andando = true; meta = hasta; ponerTiempo(ahoraT, true);
+  try { await cielo.cargar(desde, hasta); } catch {}
   if (!andando) return;
-  if (ahoraT >= t1 - MIN || Math.abs(ahoraT - cielo.ultimo) < MIN) ponerTiempo(t0);
+  ponerTiempo(desde);
   marcaReloj = performance.now(); requestAnimationFrame(avanzar);
+}
+$("play").onclick = () => {
+  if (andando) return parar();
+  const u = cielo.ultimo;
+  if (ahoraT > u + MIN && ahoraT < t1 - MIN) reproducir(ahoraT, t1); // quedo a medias de la proyeccion
+  else reproducir(ahoraT < u - MIN ? ahoraT : t0, u);
 };
+$("btnProy").onclick = () => reproducir(Math.max(ahoraT, cielo.ultimo), t1);
 // si el celular no alcanza a dibujar fluido, se baja el detalle solo
 let lentos = 0;
 function medir(dt) {
@@ -114,6 +128,7 @@ mapa.on("load", () => {
   mapa.addLayer(capaPlana, "provincias");
   // cada rayo es un destello: blanco si acaba de caer, ambar y mas tenue segun pasan los minutos
   const edad = (...v) => ["interpolate", ["linear"], ["get", "m"], ...v], tam = (a, b) => ["interpolate", ["linear"], ["zoom"], 5, a, 9, b];
+  mapa.addLayer({ id: "linea", type: "line", source: "linea", paint: { "line-color": "#ffe27a", "line-width": 1.6, "line-dasharray": [2, 2] } });
   mapa.addLayer({ id: "rayosHalo", type: "circle", source: "rayos", paint: { "circle-radius": tam(5, 15), "circle-blur": 1, "circle-color": edad(0, "#fff3b0", 6, "#ffc53d", 12, "#ff8a2b"), "circle-opacity": edad(0, 0.75, 12, 0.22) } });
   mapa.addLayer({ id: "rayos", type: "circle", source: "rayos", paint: { "circle-radius": tam(1.1, 2.6), "circle-color": edad(0, "#ffffff", 6, "#ffe27a", 12, "#ffb45c"), "circle-opacity": edad(0, 1, 12, 0.55) } });
   listo = true;
@@ -165,16 +180,66 @@ function pintarMarcas() {
 function prepararMapa() {
   if (!estado || !listo) return;
   cielo.poner(estado);
-  t0 = Math.max(cielo.inicio, cielo.ultimo - 60 * MIN); t1 = cielo.ultimo + (estado.proyeccion?.length || 0) * 10 * MIN;
-  $("barra").max = Math.max(1, (t1 - t0) / MIN);
-  $("barra").style.setProperty("--corte", ((cielo.ultimo - t0) / (t1 - t0)) * 100 + "%");
+  ponerRango();
   mapa.getSource("rayos").setData({ type: "FeatureCollection", features: estado.rayos.map(([m, la, lo]) => ({ type: "Feature", properties: { m }, geometry: { type: "Point", coordinates: [lo, la] } })) });
-  pintarMarcas(); ponerTiempo.vivo = null;
+  pintarMarcas(); pintarYo(); ponerTiempo.vivo = null;
   cielo.cargar(cielo.ultimo, cielo.ultimo).then(() => ponerTiempo(cielo.ultimo)).catch(() => {});
 }
+function ponerRango() {
+  t0 = Math.max(cielo.inicio, Math.min(cielo.ultimo - 60 * MIN, (inicioTormenta() ?? Infinity) - 10 * MIN)); t1 = cielo.ultimo + (estado.proyeccion?.length || 0) * 10 * MIN;
+  $("barra").max = Math.max(1, (t1 - t0) / MIN);
+  $("barra").style.setProperty("--corte", ((cielo.ultimo - t0) / (t1 - t0)) * 100 + "%");
+}
 
-let zoomCerca = false;
+let zoomCerca = true;
 mapa.on("zoomend", () => { const c = mapa.getZoom() >= 7.6; if (c !== zoomCerca) { zoomCerca = c; pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT); } });
+
+/* ---------- mi ubicacion ---------- */
+// se lee una sola vez al abrir la app o al tocar el boton; no se sigue a la persona ni se envia al servidor
+let aqui = null, marcaYo = null;
+const kmEntre = (la, lo, a, o) => Math.hypot((a - la) * 110.6, (o - lo) * 111.32 * Math.cos((la * Math.PI) / 180));
+const hacia = (la, lo, a, o) => PUNTOS[Math.round(((Math.atan2((o - lo) * Math.cos((la * Math.PI) / 180), a - la) * 180) / Math.PI + 360) / 45) % 8];
+function rayoDeMi() {
+  if (!aqui || !estado?.rayos_ok) return null;
+  let m = null;
+  for (const [min, la, lo] of estado.rayos) { const km = kmEntre(aqui.la, aqui.lo, la, lo); if (!m || km < m.km) m = { km, la, lo, t: Date.parse(estado.hora) - min * MIN }; }
+  return m && m.km <= 150 ? { ...m, donde: hacia(aqui.la, aqui.lo, m.la, m.lo) } : null;
+}
+const enKm = (km) => (km < 1 ? "menos de 1 km" : `${Math.round(km)} km`);
+function pintarYo() {
+  if (!aqui || !listo) return;
+  if (!marcaYo) { const d = document.createElement("div"); d.className = "yo"; d.setAttribute("aria-label", "Tu ubicación"); marcaYo = new maplibregl.Marker({ element: d }); }
+  marcaYo.setLngLat([aqui.lo, aqui.la]).addTo(mapa);
+  // linea hasta el rayo mas cercano, con su distancia
+  const r = rayoDeMi(), cerca = r && r.km <= 100;
+  mapa.getSource("linea").setData({ type: "FeatureCollection", features: cerca ? [{ type: "Feature", geometry: { type: "LineString", coordinates: [[aqui.lo, aqui.la], [r.lo, r.la]] } }] : [] });
+  pintarYo.km?.remove(); pintarYo.km = null;
+  if (cerca && r.km >= 2) {
+    const d = document.createElement("div"); d.className = "kmRayo"; d.textContent = enKm(r.km);
+    pintarYo.km = new maplibregl.Marker({ element: d }).setLngLat([(aqui.lo + r.lo) / 2, (aqui.la + r.la) / 2]).addTo(mapa);
+  }
+  verRayos(Math.abs(ahoraT - cielo.ultimo) < 6 * MIN);
+}
+function ubicar(manual) {
+  ubicar.t = Date.now();
+  if (!navigator.geolocation) { if (manual) avisoBreve("Este navegador no da la ubicación."); return; }
+  if (manual) $("btnYo").setAttribute("aria-busy", "true");
+  navigator.geolocation.getCurrentPosition((p) => {
+    $("btnYo").removeAttribute("aria-busy"); $("btnYo").setAttribute("aria-pressed", "true");
+    aqui = { la: p.coords.latitude, lo: p.coords.longitude }; guardar("ubicacion", "1");
+    if (estado) { pintarYo(); pintarPanel(); }
+    if (!manual) return;
+    // si hay un rayo cerca se encuadran los dos
+    const r = rayoDeMi(), v = QUIETO ? 0 : 700;
+    if (r && r.km <= 100) mapa.fitBounds([[Math.min(aqui.lo, r.lo), Math.min(aqui.la, r.la)], [Math.max(aqui.lo, r.lo), Math.max(aqui.la, r.la)]], { padding: { top: 90, bottom: 165, left: 60, right: 70 }, maxZoom: 9.5, duration: v });
+    else mapa.easeTo({ center: [aqui.lo, aqui.la], zoom: Math.max(mapa.getZoom(), 9), duration: v });
+  }, (e) => {
+    $("btnYo").removeAttribute("aria-busy");
+    if (e.code === 1) guardar("ubicacion", "");
+    if (manual) avisoBreve(e.code === 1 ? (esIOS ? "La ubicación está bloqueada. Se permite en Ajustes, Privacidad, Localización, Safari." : "La ubicación está bloqueada. Permítela en los permisos de esta página.") : "No se pudo obtener la ubicación. Inténtalo otra vez.");
+  }, { enableHighAccuracy: false, maximumAge: 5 * MIN, timeout: 12000 });
+}
+$("btnYo").onclick = () => ubicar(true);
 
 /* ---------- iconos del tiempo ---------- */
 const NUBE = "M9 23a5.5 5.5 0 0 1-.6-10.97A7.5 7.5 0 0 1 22.7 11 6 6 0 0 1 23 23Z";
@@ -216,6 +281,8 @@ function resumen(k) {
   const mov = e.vel == null ? null : e.vel < 5 ? "Estacionaria" : `${e.vel} km/h ${ABREV[e.rumbo]}`;
   const inten = e.mmh >= 0.5 ? fuerza(e.mmh) : null;
   if (e.tipo === "aqui") {
+    const de = Date.parse(estado.avisos?.[k]?.desde || "");
+    if (e.eta === 0 && de) f.push(["Inicio", hhmm(Math.round(de / (10 * MIN)) * 10 * MIN)]);
     if (e.eta === 0) f.push(["Fin estimado", e.brote || !e.dura ? "Sin definir" : e.dura_min ? `> ${hhmm(base + 120 * MIN)}` : hhmm(base + Math.max(e.dura, 20) * MIN)]);
     if (e.eta === 0 && e.dura && !e.brote) f.push(["Duración restante", e.dura_min ? "Más de 2 h" : e.dura <= 20 ? "Menos de 30 min" : minutos(e.dura)]);
     if (inten) f.push(["Intensidad", inten]);
@@ -242,6 +309,9 @@ function pintarRayos() {
   const h = estado.rayos_hist?.[lugar], b = Math.floor(Date.parse(estado.hora) / 600000), e = estado.lugares[lugar];
   $("secRayos").hidden = !h;
   if (!h) return;
+  const y = rayoDeMi();
+  $("rayoYo").hidden = !aqui || !estado.rayos_ok;
+  $("rayoYo").textContent = y ? `El más cercano a ti cayó a ${enKm(y.km)} al ${y.donde}, a las ${hhmm(y.t)}.` : "Sin rayos a menos de 150 km de ti en los últimos 12 minutos.";
   const suma = (n) => Object.entries(h).reduce((s, [q, v]) => s + (+q > b - n ? v : 0), 0), total = suma(144), ini = Date.parse(estado.rayos_desde?.[lugar] || estado.rayos_inicio);
   const dato = (a, v) => `<div><dt>${a}</dt><dd>${v}</dd></div>`, num = (v) => v.toLocaleString("es-EC");
   $("numRayos").innerHTML = dato("Últimos 10 min", estado.rayos_ok ? num(e.rayos30) : "Sin dato") + dato("Última hora", num(suma(6))) + dato(Date.now() - ini > 23.5 * 3600000 ? "Últimas 24 h" : `Desde las ${hhmm(ini)}`, num(total));
@@ -357,15 +427,22 @@ function pintarPanel() {
   const e = estado?.lugares?.[lugar];
   if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
     for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
+    $("revision").hidden = true;
     for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias"]) $(x).hidden = true;
     $("alerta").className = ""; return; }
-  const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo;
+  const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
+  $("revision").hidden = viejo || !rv;
+  if (rv) $("revision").innerHTML = `<b>Revisión con IA, ${hhmm(rv.hora)}</b>${esc(rv.texto)}`;
   if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; }
   else {
     const r = resumen(lugar);
     $("alerta").className = r.alerta ? "activa" : "";
     $("titular").textContent = r.titulo;
     $("detalle").textContent = r.alerta ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
+    // con la ubicacion activa tambien se dice a que distancia de la persona cayo
+    const y = r.alerta && rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
+    if (i >= 0) r.filas[i][0] = `Rayo más cercano a ${LUGARES[lugar][0]}`;
+    if (y) r.filas.splice(i >= 0 ? i + 1 : r.filas.length, 0, ["Rayo más cercano a ti", `${enKm(y.km)} ${ABREV[y.donde]}`.replace(/^m/, "M")]);
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
   pintarHora(); pintarRayos(); pintarInamhi(); pintarViaje();
@@ -400,13 +477,19 @@ function pintarPanel() {
 function elegir(k) {
   lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
   pintarCiudades(); pintarPanel();
-  if (!listo) return;
-  pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
+  parar();
+  mapa[QUIETO ? "jumpTo" : "easeTo"]({ center: [LUGARES[k][2], LUGARES[k][1]], zoom: Math.max(CERCA, Math.min(mapa.getZoom(), 10)), duration: 700 });
+  if (!listo || !estado) return;
+  // cada ciudad tiene su propio inicio de tormenta
+  ponerRango(); pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(cielo.ultimo);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
 
+// Con la app cerrada o en segundo plano no se pide nada. Abierta, solo cuando ya puede haber una imagen nueva (cada 10 min).
 async function actualizar() {
-  leerGente();
+  if (document.hidden) return;
+  if (estado?.lugares?.[lugar]?.eta === 0 || !estado) leerGente();
+  if (estado && Date.now() - Date.parse(estado.hora) < 9 * MIN) return;
   try {
     const n = await (await fetch("/api/estado")).json();
     if (n && n.flujos && n.imagen !== estado?.imagen) { parar(); estado = n; if (listo) prepararMapa(); else cielo.poner(n); }
@@ -424,9 +507,11 @@ $("btnInforme").onclick = () => {
   parar();
   const paso = 10 * MIN, fin = cielo.ultimo + 60 * MIN, ops = [];
   for (let t = fin; t >= cielo.inicio; t -= paso) ops.unshift(t);
-  const op = (sel) => ops.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${hhmm(t)}${t > cielo.ultimo ? " (proy.)" : ""}</option>`).join("");
-  hoja(`<h2 id="hojaTitulo">Informe en video</h2><p>${LUGARES[lugar][0]}. Satélite y datos de la tormenta, listo para WhatsApp.</p>
-    <div class="rango"><label>Desde<select id="vDesde">${op(ops.find((t) => t >= cielo.ultimo - 60 * MIN) ?? ops[0])}</select></label><label>Hasta<select id="vHasta">${op(fin)}</select></label></div>
+  // arranca donde empezo la tormenta y termina en la ultima imagen; la proyeccion es opcional
+  const it = inicioTormenta(), ini = it && (ops.filter((t) => t <= it).at(-1) ?? ops[0]);
+  const op = (sel) => ops.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${hhmm(t)}${t > cielo.ultimo ? " (proy.)" : t === ini ? " (inicio)" : ""}</option>`).join("");
+  hoja(`<h2 id="hojaTitulo">Informe en video</h2><p>${LUGARES[lugar][0]}. ${ini ? "Desde que empezó la tormenta hasta ahora." : "Última hora de satélite."} Para incluir la proyección, elige una hora marcada (proy.).</p>
+    <div class="rango"><label>Desde<select id="vDesde">${op(ini || (ops.find((t) => t >= cielo.ultimo - 60 * MIN) ?? ops[0]))}</select></label><label>Hasta<select id="vHasta">${op(cielo.ultimo)}</select></label></div>
     <div id="vZona"><button class="principal" id="vCrear">Crear video</button><button class="segundo" id="vNo">Cancelar</button></div><p class="resultado" id="vTxt" aria-live="polite"></p>`);
   let vivo = true;
   const salir = () => { vivo = false; cerrar(); };
@@ -484,6 +569,43 @@ $("velo").onclick = (e) => { if (e.target === $("velo")) cerrar(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
 const COMPARTIR = '<svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
 const activos = () => !!leer("suscrito") && hayPush && Notification.permission === "granted";
+
+function avisoBreve(t) { $("banner").textContent = t; $("banner").hidden = false; clearTimeout(quitar); quitar = setTimeout(() => ($("banner").hidden = true), 6000); }
+
+/* ---------- entradas, calificacion y panel del dueño ---------- */
+const dispositivo = () => { let q = leer("dispositivo"); if (!q) { q = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join(""); guardar("dispositivo", q); } return q; };
+const equipo = esIOS ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Computadora";
+const verPanel = () => { $("btnPanel").hidden = !leer("panel"); };
+// una entrada es abrir la app, o volver a ella despues de media hora
+function entrar(aviso) {
+  if (Date.now() - (+leer("entrada") || 0) < 30 * MIN && !aviso) return;
+  if (Date.now() - (+leer("entrada") || 0) >= 30 * MIN) guardar("entradas", (+leer("entradas") || 0) + 1);
+  guardar("entrada", Date.now());
+  if (!leer("panel")) mandar("/api/visita", { id: dispositivo(), equipo, instalada, lugares: mias, aviso }).catch(() => {});
+  // a partir de la sexta entrada se pide la calificacion, nunca con una tormenta encima; si no responde se insiste dos veces mas
+  setTimeout(() => {
+    if (leer("califico") || (+leer("entradas") || 0) < (+leer("pedirNota") || 6) || (+leer("vecesNota") || 0) >= 3 || !$("velo").hidden || document.hidden || !estado || estado.lugares[lugar]?.tipo !== "nada") return;
+    hojaCalificar(true);
+  }, 6000);
+}
+const ESTRELLA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.8 5.9 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4L2.8 9.6l6.4-.9z"/></svg>';
+function hojaCalificar(solo) {
+  let n = +(leer("califico") || 0);
+  if (solo) { guardar("vecesNota", (+leer("vecesNota") || 0) + 1); guardar("pedirNota", (+leer("entradas") || 0) + 6); }
+  hoja(`<h2 id="hojaTitulo">¿Qué te parece la app?</h2><div class="estrellas" role="radiogroup" aria-label="Calificación">${[1, 2, 3, 4, 5].map((i) => `<button role="radio" data-n="${i}" aria-label="${i} de 5" aria-checked="false">${ESTRELLA}</button>`).join("")}</div>
+    <label class="comentario">Comentario (opcional)<textarea id="hTexto" maxlength="500" rows="3" placeholder="Qué funciona, qué falla o qué falta"></textarea></label>
+    <button class="principal" id="hOk" disabled>Enviar</button><button class="segundo" id="hNo">${solo ? "Ahora no" : "Cancelar"}</button><p class="resultado" id="hTxt" aria-live="polite"></p>`);
+  const l = [...document.querySelectorAll(".estrellas button")], ver = () => { l.forEach((b, i) => { b.classList.toggle("si", i < n); b.setAttribute("aria-checked", i + 1 === n); }); $("hOk").disabled = !n; };
+  l.forEach((b) => (b.onclick = () => { n = +b.dataset.n; ver(); })); ver();
+  $("hNo").onclick = cerrar;
+  $("hOk").onclick = async () => {
+    $("hOk").disabled = true;
+    try { await mandar("/api/opinion", { id: dispositivo(), estrellas: n, texto: $("hTexto").value, equipo }); guardar("califico", n); $("hTxt").textContent = "Enviado. Gracias."; setTimeout(cerrar, 1300); }
+    catch (e) { $("hTxt").textContent = "No se envió: " + e.message; $("hOk").disabled = false; }
+  };
+}
+$("btnCalificar").onclick = () => hojaCalificar(false);
+$("btnPanel").onclick = async () => { try { if (!window.abrirPanel) await guion("/panel.js"); await abrirPanel(); } catch (e) { avisoBreve("No se pudo abrir el panel: " + e.message); } };
 
 const fichas = (marcadas = mias) => `<div class="fichas" id="fichas">${Object.entries(LUGARES).map(([k, v]) => `<label><input type="checkbox" value="${k}"${marcadas.includes(k) ? " checked" : ""}><span>${v[0]}</span></label>`).join("")}</div>`;
 function cuidarFichas() {
@@ -623,7 +745,8 @@ async function suscribir() {
   }
   const r = await mandar("/api/suscribir", { sub: s.toJSON(), lugares: mias, minimo: +(leer("minimo") || 2), resumen: leer("resumen") !== "0", ...gustos() });
   if (r.yo) guardar("yo", r.yo);
-  guardar("suscrito", "1"); guardar("version", "3"); marcarPunto();
+  if (r.panel) { guardar("panel", r.panel); verPanel(); }
+  guardar("suscrito", "1"); guardar("version", "4"); marcarPunto();
   return r;
 }
 const marcarPunto = () => { $("punto").hidden = !!leer("suscrito"); };
@@ -645,12 +768,16 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => {
     if (e.data.aviso) { avisoDentro(e.data.aviso); actualizar(); }
     if (LUGARES[e.data.abrir]) elegir(e.data.abrir);
+    if (e.data.tocada) entrar(true);
     if (e.data.pregunta) hojaPregunta(e.data.pregunta);
   });
 }
-pintarCiudades(); marcarPunto(); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
-if (activos() && leer("version") !== "3") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
+pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
+if (activos() && leer("version") !== "4") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) actualizar(); else parar(); });
-if (new URLSearchParams(location.search).get("pregunta") && LUGARES[pedido]) { hojaPregunta(pedido); history.replaceState(null, "", "/"); }
+document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(); entrar(false); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
+const preguntan = new URLSearchParams(location.search).get("pregunta");
+entrar(!!pedido);
+if (pedido) history.replaceState(null, "", "/");
+if (preguntan && LUGARES[pedido]) { hojaPregunta(pedido); }
 else if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => pedirAvisos(false), 1500);

@@ -9,3 +9,18 @@ CREATE TABLE IF NOT EXISTS reportes (
   PRIMARY KEY (bloque, lugar, quien)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS por_hora ON reportes (t);
+
+-- Uso de la app: un registro por dispositivo y dia, con un identificador al azar que no dice quien es.
+CREATE TABLE IF NOT EXISTS visitas (
+  dia INTEGER NOT NULL, quien TEXT NOT NULL, t INTEGER NOT NULL, veces INTEGER NOT NULL DEFAULT 1,
+  equipo TEXT, instalada INTEGER, lugares TEXT, ip TEXT,
+  PRIMARY KEY (dia, quien)
+) WITHOUT ROWID;
+-- Calificacion y comentario: una por dispositivo, se puede cambiar.
+CREATE TABLE IF NOT EXISTS opiniones (
+  quien TEXT PRIMARY KEY, t INTEGER NOT NULL, estrellas INTEGER NOT NULL, texto TEXT, equipo TEXT, ip TEXT
+) WITHOUT ROWID;
+-- Contadores por dia: avisos enviados, avisos abiertos, hora de entrada y uso de la IA.
+CREATE TABLE IF NOT EXISTS conteo (dia INTEGER NOT NULL, clave TEXT NOT NULL, n REAL NOT NULL, PRIMARY KEY (dia, clave)) WITHOUT ROWID;
+-- Lo que decidio la IA al revisar los reportes.
+CREATE TABLE IF NOT EXISTS decisiones (t INTEGER NOT NULL, lugar TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (t, lugar)) WITHOUT ROWID;

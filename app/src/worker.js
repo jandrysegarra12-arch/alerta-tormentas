@@ -143,13 +143,13 @@ async function cuerpoJson(req, max = 4000) {
   return JSON.parse(t);
 }
 
-async function autorizado(req, env) {
-  const a = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(req.headers.get("Authorization") || "")));
-  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode("Bearer " + env.CLAVE_VIGIA)));
+async function iguales(x, y) {
+  const [a, b] = await Promise.all([x, y].map(async (q) => new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(q)))));
   let d = 0;
   for (let i = 0; i < 32; i++) d |= a[i] ^ b[i];
-  return !!env.CLAVE_VIGIA && d === 0;
+  return d === 0;
 }
+const autorizado = async (req, env) => !!env.CLAVE_VIGIA && iguales(req.headers.get("Authorization") || "", "Bearer " + env.CLAVE_VIGIA);
 
 function parte(b, n) {
   if (!b) return null;
@@ -186,6 +186,94 @@ async function respondidas(env, yo) {
   return Object.fromEntries(q.results.map((x) => [x.lugar, x.t]));
 }
 
+/* ---------- uso de la app, calificaciones y panel del dueño ---------- */
+const diaEC = (t = Date.now() / 1000) => Math.floor((t - 18000) / 86400);
+const EQUIPOS = ["iPhone", "Android", "Computadora"];
+const ID = /^[\w-]{12,40}$/;
+const huellaIp = async (req, env) => b64u(await crypto.subtle.digest("SHA-256", te.encode(`${req.headers.get("CF-Connecting-IP")}|${diaEC()}|${env.CLAVE_VIGIA}`))).slice(0, 16);
+const sumar = (env, l) => env.REPORTES.batch(l.map(([clave, n]) => env.REPORTES.prepare("INSERT INTO conteo (dia, clave, n) VALUES (?, ?, ?) ON CONFLICT (dia, clave) DO UPDATE SET n = n + excluded.n").bind(diaEC(), clave, n)));
+
+async function visita(req, env) {
+  const d = await cuerpoJson(req, 600), ya = Math.floor(Date.now() / 1000), dia = diaEC(ya);
+  if (!ID.test(d.id || "") || !EQUIPOS.includes(d.equipo)) return json({ error: "datos no válidos" }, 400);
+  const ip = await huellaIp(req, env), sigue = (Array.isArray(d.lugares) ? d.lugares : []).filter((k) => LUGARES.includes(k)).slice(0, 4).join(",");
+  // una misma red no puede inflar el conteo sin limite
+  const u = await env.REPORTES.prepare("SELECT COUNT(*) n, MAX(quien = ?3) yo, MAX(CASE WHEN quien = ?3 THEN veces END) v FROM visitas WHERE dia = ?1 AND (ip = ?2 OR quien = ?3)").bind(dia, ip, d.id).first();
+  if ((u.n >= 150 && !u.yo) || u.v >= 200) return json({ ok: true });
+  await env.REPORTES.prepare("INSERT INTO visitas (dia, quien, t, equipo, instalada, lugares, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (dia, quien) DO UPDATE SET veces = veces + 1, t = excluded.t, instalada = excluded.instalada, lugares = excluded.lugares")
+    .bind(dia, d.id, ya, d.equipo, d.instalada ? 1 : 0, sigue, ip).run();
+  await sumar(env, [[`hora:${new Date((ya - 18000) * 1000).getUTCHours()}`, 1], ...(d.aviso ? [["aviso:abierto", 1]] : [])]);
+  return json({ ok: true });
+}
+
+async function opinar(req, env) {
+  const d = await cuerpoJson(req, 3000), ip = await huellaIp(req, env);
+  if (!ID.test(d.id || "") || ![1, 2, 3, 4, 5].includes(d.estrellas) || !EQUIPOS.includes(d.equipo)) return json({ error: "datos no válidos" }, 400);
+  const texto = String(d.texto || "").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 500);
+  const u = await env.REPORTES.prepare("SELECT COUNT(*) n FROM opiniones WHERE ip = ? AND quien != ?").bind(ip, d.id).first();
+  if (u.n >= 15) return json({ error: "hay demasiadas calificaciones desde esta red, inténtalo mañana" }, 429);
+  await env.REPORTES.prepare("INSERT OR REPLACE INTO opiniones (quien, t, estrellas, texto, equipo, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(d.id, Math.floor(Date.now() / 1000), d.estrellas, texto || null, d.equipo, ip).run();
+  return json({ ok: true });
+}
+
+// El panel se abre con una llave que solo recibe el celular del dueño (guardado en KV como "dueno").
+async function llavePanel(env, dueno) {
+  const k = await crypto.subtle.importKey("raw", te.encode(env.CLAVE_VIGIA), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64u(await crypto.subtle.sign("HMAC", k, te.encode("panel:" + dueno)));
+}
+async function panel(req, env) {
+  const dueno = await env.DATOS.get("dueno");
+  if (!dueno || !env.CLAVE_VIGIA || !(await iguales(req.headers.get("Authorization") || "", "Bearer " + (await llavePanel(env, dueno))))) return json({ error: "no autorizado" }, 401);
+  const hoy = diaEC(), ya = Math.floor(Date.now() / 1000), q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
+  const [dias, sumas, todos, nuevos, equipos, ciudadesV, notas, prom, coment, cont, horas, rep, dec] = (await env.REPORTES.batch([
+    q("SELECT dia, COUNT(*) n, SUM(veces) v FROM visitas WHERE dia > ? GROUP BY dia", hoy - 14),
+    q("SELECT COUNT(DISTINCT CASE WHEN dia = ?1 THEN quien END) hoy, COUNT(DISTINCT CASE WHEN dia > ?1 - 7 THEN quien END) semana, COUNT(DISTINCT quien) mes FROM visitas WHERE dia > ?1 - 30", hoy),
+    q("SELECT COUNT(DISTINCT quien) n FROM visitas"),
+    q("SELECT SUM(d = ?1) hoy, SUM(d > ?1 - 7) semana FROM (SELECT MIN(dia) d FROM visitas GROUP BY quien)", hoy),
+    q("SELECT equipo, COUNT(DISTINCT quien) n, COUNT(DISTINCT CASE WHEN instalada THEN quien END) inst FROM visitas WHERE dia > ? GROUP BY equipo", hoy - 30),
+    q("SELECT lugares, COUNT(DISTINCT quien) n FROM visitas WHERE dia > ? GROUP BY lugares", hoy - 30),
+    q("SELECT estrellas, COUNT(*) n FROM opiniones GROUP BY estrellas"),
+    q("SELECT AVG(estrellas) p, COUNT(*) n FROM opiniones"),
+    q("SELECT t, estrellas, texto, equipo FROM opiniones WHERE texto IS NOT NULL ORDER BY t DESC LIMIT 60"),
+    q("SELECT clave, SUM(n) n, SUM(CASE WHEN dia = ?1 THEN n ELSE 0 END) hoy FROM conteo WHERE dia > ?1 - 7 AND clave NOT LIKE 'hora:%' GROUP BY clave", hoy),
+    q("SELECT clave, SUM(n) n FROM conteo WHERE dia > ? AND clave LIKE 'hora:%' GROUP BY clave", hoy - 14),
+    q("SELECT COUNT(*) n, COUNT(DISTINCT quien) g, SUM(v > 0) si FROM reportes WHERE t > ? AND origen != 'aeropuerto'", ya - 7 * 86400),
+    q("SELECT t, lugar, d FROM decisiones ORDER BY t DESC LIMIT 12"),
+  ])).map((x) => x.results);
+  const subs = [];
+  let cursor;
+  do { const p = await env.DATOS.list({ prefix: "sub:", cursor }); subs.push(...p.keys.map((k) => k.metadata || {})); cursor = p.list_complete ? null : p.cursor; } while (cursor);
+  const porCiudad = {}, avisosC = {};
+  for (const x of ciudadesV) for (const k of (x.lugares || "").split(",").filter(Boolean)) porCiudad[k] = (porCiudad[k] || 0) + x.n;
+  for (const s of subs) for (const k of s.lugares || []) avisosC[k] = (avisosC[k] || 0) + 1;
+  const e = await env.DATOS.get("estado", "json");
+  return json({
+    hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0 }, equipos, porCiudad,
+    nota: { ...prom[0], por: Object.fromEntries(notas.map((x) => [x.estrellas, x.n])), comentarios: coment },
+    avisos: { activos: subs.length, porCiudad: avisosC }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
+    reportes: rep[0], decisiones: dec.map((x) => ({ t: x.t, lugar: x.lugar, ...JSON.parse(x.d) })),
+    sistema: e && { hora: e.hora, imagen: e.imagen, rayos: e.rayos_ok, inamhi: e.inamhi_ok, aeropuertos: Object.keys(e.aeropuertos || {}).length, pronostico: e.hora_pron, ajuste: e.ajuste },
+  });
+}
+
+/* ---------- IA que revisa los reportes ---------- */
+const MODELO = "@cf/openai/gpt-oss-120b", TOPE_NEURONAS = 7000; // la cuota gratuita es de 10 000 al dia
+async function pensar(req, env) {
+  const d = await cuerpoJson(req, 3e4), u = await env.REPORTES.prepare("SELECT n FROM conteo WHERE dia = ? AND clave = 'ia:neuronas'").bind(diaEC()).first();
+  if (!env.AI) return json({ error: "sin IA" });
+  if (u?.n >= TOPE_NEURONAS) return json({ error: "cuota del día usada" });
+  try {
+    const r = await env.AI.run(MODELO, {
+      messages: [{ role: "system", content: d.sistema }, { role: "user", content: d.datos }], max_tokens: 2500, temperature: 0.2, reasoning_effort: "medium",
+      response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: d.esquema } },
+    });
+    const gasto = r.usage?.neurons || ((r.usage?.prompt_tokens || 0) * 31818 + (r.usage?.completion_tokens || 0) * 68182) / 1e6;
+    await sumar(env, [["ia:revisiones", 1], ["ia:neuronas", Math.round(gasto * 10) / 10]]);
+    const t = r.choices?.[0]?.message?.content ?? r.response;
+    return json({ respuesta: typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t, neuronas: gasto });
+  } catch (e) { console.error("IA", e); await sumar(env, [["ia:fallos", 1]]); return json({ error: String(e.message || e).slice(0, 160) }); }
+}
+
 async function rutas(req, env) {
   const { pathname: r } = new URL(req.url);
   if (req.method === "GET") {
@@ -194,6 +282,7 @@ async function rutas(req, env) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
+    if (r === "/api/panel") return panel(req, env);
     if (r === "/api/mio") return json(await respondidas(env, new URL(req.url).searchParams.get("yo") || ""));
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
     const c = r.match(/^\/api\/cuadro\/(\d{12})(?:p([1-6]))?\.webp$/);
@@ -226,9 +315,10 @@ async function rutas(req, env) {
       if (l.length) await env.REPORTES.batch(l.map((x) => p.bind(Math.floor(x.t / 900), x.lugar, x.t, x.v, JSON.stringify(x.z))));
       return json({ ok: true });
     }
+    if (r.endsWith("/pensar")) return pensar(req, env);
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
-      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 28800 });
+      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 50400 });
       // las proyecciones van juntas en un solo registro: [6 tamaños de 4 bytes][imagenes]
       for (const [k, l] of Object.entries(d.proyeccion || {})) {
         const im = l.slice(0, 6).map(deB64), cab = new DataView(new ArrayBuffer(24));
@@ -236,6 +326,9 @@ async function rutas(req, env) {
         await env.DATOS.put("proy:" + k, unir(new Uint8Array(cab.buffer), ...im), { expirationTtl: 7200 });
       }
       await env.DATOS.put("estado", JSON.stringify(d.estado));
+      const nuevas = Object.entries(d.estado.revisiones || {}).filter(([, x]) => x.hora === d.estado.hora);
+      if (nuevas.length) await env.REPORTES.batch(nuevas.map(([k, x]) => env.REPORTES.prepare("INSERT OR REPLACE INTO decisiones (t, lugar, d) VALUES (?, ?, ?)")
+        .bind(Math.floor(Date.parse(x.hora) / 1000), k, JSON.stringify({ decision: x.decision, causa: x.causa, confianza: x.confianza, texto: x.texto, analisis: x.analisis, n: x.n, si: x.si })))).catch((e) => console.error(e));
       return json({ ok: true });
     }
     if (r.endsWith("/enviar")) {
@@ -246,11 +339,17 @@ async function rutas(req, env) {
       const ya = {};
       for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta") ya[x.id] = await respondidas(env, persona(x.id));
       const preguntar = hacer.pregunta;
-      return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message))));
+      const res = await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message)));
+      const cuenta = {};
+      res.forEach((q, i) => { const c = q === "ok" ? "aviso:" + d.lote[i].tipo : q.startsWith("error") ? "aviso:error" : null; if (c) cuenta[c] = (cuenta[c] || 0) + 1; });
+      if (Object.keys(cuenta).length) await sumar(env, Object.entries(cuenta)).catch((e) => console.error(e));
+      return json(res);
     }
   }
   if (req.method === "POST") {
     if (r === "/api/reporte") return reportar(req, env);
+    if (r === "/api/visita") return visita(req, env);
+    if (r === "/api/opinion") return opinar(req, env);
     const d = await cuerpoJson(req);
     if (r === "/api/suscribir") {
       const s = d.sub, sigue = [...new Set(d.lugares)].filter((k) => LUGARES.includes(k)).slice(0, 4);
@@ -262,7 +361,7 @@ async function rutas(req, env) {
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
       const envio = nuevo ? await empujar(env, id, await avisoActual(env)) : "guardado";
-      return json({ ok: true, envio, yo: persona(id) });
+      return json({ ok: true, envio, yo: persona(id), ...((await env.DATOS.get("dueno")) === id && { panel: await llavePanel(env, id) }) });
     }
     if (!endpointValido(d.endpoint)) return json({ error: "datos no válidos" }, 400);
     const id = await idDe(d.endpoint);
@@ -281,7 +380,9 @@ export default {
     const f = new Date(ev.scheduledTime);
     if (f.getUTCHours() === 9 && f.getUTCMinutes() < 10) {
       const ya = Math.floor(Date.now() / 1000);
-      await env.REPORTES.batch([env.REPORTES.prepare("UPDATE reportes SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM reportes WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
+      await env.REPORTES.batch([env.REPORTES.prepare("UPDATE reportes SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM reportes WHERE t < ?").bind(ya - 210 * 86400),
+        env.REPORTES.prepare("UPDATE visitas SET ip = NULL WHERE dia < ? AND ip IS NOT NULL").bind(diaEC() - 1), env.REPORTES.prepare("UPDATE opiniones SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800),
+        env.REPORTES.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM conteo WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM decisiones WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
     }
     if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return;
     const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/vigia.yml/dispatches`, {

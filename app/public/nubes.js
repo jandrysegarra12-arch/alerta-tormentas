@@ -47,13 +47,14 @@ class Cielo {
 
   cargar(desde, hasta) {
     const l = this.cuadros.filter((c, i, a) => (a[i + 1]?.t ?? c.t) >= desde && (a[i - 1]?.t ?? c.t) <= hasta);
-    return Promise.all(l.map((c) => {
+    // si falta alguna imagen vieja la animacion sigue con las demas
+    return Promise.allSettled(l.map((c) => {
       if (c.imagen) return c;
       if (!this.pedidos.has(c.clave)) this.pedidos.set(c.clave, fetch(`/api/cuadro/${c.clave}.webp`).then((r) => { if (!r.ok) throw new Error("imagen no disponible"); return r.blob(); })
         .then((b) => createImageBitmap(b, { premultiplyAlpha: "none", colorSpaceConversion: "none" })).then((im) => { c.imagen = im; return c; })
         .catch((e) => { this.pedidos.delete(c.clave); throw e; }));
       return this.pedidos.get(c.clave);
-    }));
+    })).then((r) => { if (r.length && r.every((x) => x.status === "rejected")) throw r[0].reason; });
   }
 
   // las dos imagenes que rodean ese instante y cuanto hay que desplazar cada una (en horas)

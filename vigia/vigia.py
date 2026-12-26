@@ -18,6 +18,7 @@ from PIL import Image
 
 import fuentes
 import ajuste
+import revisor
 import satelite as sat
 from analisis import EN_RUTA, LUGARES, a_pixel, evaluar, flujo, mm_hora, tormentas
 from proyeccion import proyectar
@@ -191,7 +192,7 @@ def frase_hora(p, ahora):
     return f"Empezaría cerca de las {en(i)}, en unos {i * 10} minutos" + (f", y terminaría cerca de las {en(j)}." if j else ".")
 
 
-def analizar(ahora, con_pronostico=None, previo=None, filas=()):
+def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
     lista = sat.lista_infrarrojo(ahora, 65)[-5:]
     if not lista:
         raise RuntimeError("no hay imagenes recientes del satelite")
@@ -214,7 +215,7 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=()):
     local = imgs[-1][0].astimezone(EC)
     futuras = proyectar(imgs, finas[imgs[-1][0]], ve, vn, local.hour + local.minute / 60)
     ap = ajuste.aprender(filas, LUGARES)
-    lugares = {}
+    lugares, empujes, gentes = {}, {}, {}
     for k, (n, la, lo) in LUGARES.items():
         e = evaluar(sts, imgs[-1][1], rayos, la, lo, edad, ok > 0.6 * max(total, 1))
         s = sts[e["tormenta"]] if "tormenta" in e else None
@@ -227,8 +228,17 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=()):
         e["nombre"], e["lat"], e["lon"] = n, la, lo
         inicio = (((previo or {}).get("avisos") or {}).get(k) or {}).get("desde")
         e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora, inicio and datetime.fromisoformat(inicio))
-        empuje, gente = ajuste.recientes(filas, k, ahora.timestamp(), ap["conf"])
-        e["z"], p60, mm60 = lluvia_ahora(k, la, lo, ahora, e["tope"], e["rayos15"], e["rayos30"], futuras, con_pronostico, ap["corre"][k], empuje)
+        empujes[k], gentes[k] = ajuste.recientes(filas, k, ahora.timestamp(), ap["conf"])
+        e["z"], p60, _ = lluvia_ahora(k, la, lo, ahora, e["tope"], e["rayos15"], e["rayos30"], futuras, con_pronostico, ap["corre"][k], 0.0)
+        e["h60"] = [int(round(100 * q)) for q in p60] if p60 else None
+        lugares[k] = e
+    # si la gente no coincide con el satelite, la IA revisa todas las fuentes y decide
+    revisiones = revisor.revisar_reportes(ia, lugares, filas, gentes, ap["conf"], ahora, (previo or {}).get("revisiones") or {}, adv)
+    for k, (n, la, lo) in LUGARES.items():
+        e, o, empuje, gente, rev = lugares[k], aer.get(k), empujes[k], gentes[k], revisiones.get(k)
+        if rev:
+            empuje = revisor.empuje(rev, empuje)
+        _, p60, mm60 = lluvia_ahora(k, la, lo, ahora, e["tope"], e["rayos15"], e["rayos30"], futuras, con_pronostico, ap["corre"][k], empuje)
         if p60:
             if e["rayos15"] == 0:
                 mm60 = [min(v, 6.0) for v in mm60]
@@ -240,11 +250,14 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=()):
             e.update(h60=[int(round(100 * q)) for q in p60], mm60=[round(v, 1) for v in mm60], frase60=frase_hora(p60, ahora))
             if e["tipo"] == "aqui" and gente["si"] >= 2 and gente["si"] * 2 > gente["n"]:
                 e["frase60"] = f"Lluvia confirmada por {gente['si']} personas. " + e["frase60"]
-            # la gente o el aeropuerto dicen que no llueve y no hay rayos: no se avisa como tormenta
-            if e["tipo"] == "aqui" and empuje <= -1.8 and e["rayos15"] == 0 and p60[0] < 0.15:
+            # sin revision de la IA queda la regla fija: la gente o el aeropuerto dicen que no llueve y no hay rayos
+            if not rev and e["tipo"] == "aqui" and empuje <= -1.8 and e["rayos15"] == 0 and p60[0] < 0.15:
                 e.update(nivel=1, tipo="nada", mmh=0.0, titulo=f"Sin lluvia en {n}",
                          texto="Hay nube de tormenta, pero " + (f"{gente['n'] - gente['si']} personas reportan que no llueve." if gente["n"] - gente["si"] >= 2 else "en la ciudad no se observa lluvia."))
-        lugares[k] = e
+        else:
+            e.pop("h60", None)
+        if rev:
+            revisor.aplicar(e, rev, n)
     ruta = {}
     for k, (n, la, lo) in EN_RUTA.items():
         c, f = (int(round(float(v))) for v in a_pixel(la, lo))
@@ -259,11 +272,19 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=()):
         tormentas=[{q: (round(v, 2) if isinstance(v, float) else v) for q, v in s.items()
                     if q not in ("m", "dist")} for s in sts],
         rayos=[[round(float(a), 1), round(float(b), 3), round(float(c), 3)]
-               for a, b, c in rayos[np.argsort(rayos[:, 0])][:500]],
+               for a, b, c in rayos[np.lexsort((rayos[:, 0], lejos_de_todo(rayos)))][:500]], revisiones=revisiones,
         pronostico={k: p for k, p in con_pronostico.items() if k in LUGARES} if con_pronostico else None, ruta=ruta,
         inamhi=adv, inamhi_ok=adv_ok, aeropuertos=aer, ajuste={q: ap[q] for q in ("activo", "n", "dias", "gente")},
         rayos_hist=hist, rayos_inicio=ini, rayos_desde=nuevas, rayos_hasta=ahora.isoformat(timespec="seconds"))
     return estado, finas, futuras
+
+
+def lejos_de_todo(rayos):
+    """Falso si el rayo cayo a menos de 120 km de alguna ciudad: esos van primero en la lista que recibe la app."""
+    if not len(rayos):
+        return np.zeros(0, bool)
+    c = np.array([(la, lo) for _, la, lo in LUGARES.values()])
+    return np.hypot((rayos[:, 1:2] - c[:, 0]) * 110.6, (rayos[:, 2:3] - c[:, 1]) * 111.1).min(1) > 120
 
 
 def otras_fuentes(ahora, previo):
@@ -410,7 +431,7 @@ def revisar():
     except Exception as e:
         print("reportes no disponibles:", repr(e))
         filas = []
-    estado, finas, futuras = analizar(ahora, pron, previo, filas)
+    estado, finas, futuras = analizar(ahora, pron, previo, filas, api)
     # la observacion de los aeropuertos se guarda junto con lo que veia el satelite: con eso se corrige sola la estimacion
     vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]], z=estado["lugares"][k]["z"])
               for k, a in estado["aeropuertos"].items() if (ahora - datetime.fromisoformat(a["hora"])).total_seconds() < 960]
@@ -424,7 +445,7 @@ def revisar():
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
     tienen = set((previo or {}).get("cuadros") or []) if (previo or {}).get("zona") == estado["zona"] else set()
     nuevos = {h.strftime("%Y%m%d%H%M"): im for h, im in finas.items()}
-    limite = (ahora - timedelta(hours=6)).strftime("%Y%m%d%H%M")
+    limite = (ahora - timedelta(hours=12)).strftime("%Y%m%d%H%M")
     estado["cuadros"] = sorted({c for c in tienen if c >= limite} | set(nuevos))
     # cada cuadro guarda el movimiento que tenian las nubes en su momento
     viejos = {k: v for k, v in ((previo or {}).get("flujos") or {}).items() if k in estado["cuadros"]}

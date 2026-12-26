@@ -19,7 +19,7 @@ dd { margin: 0; }
 
 #zonaMapa { position: fixed; inset: 0 0 calc(46dvh - 14px); background: #0f2c52; }
 #mapa { position: absolute; inset: 0; }
-.maplibregl-ctrl-bottom-right { bottom: 78px !important; }
+.maplibregl-ctrl-bottom-right { bottom: 138px !important; }
 .maplibregl-ctrl-attrib { font: 11px Barlow, sans-serif; color: #111; }
 .ciudadM { color: #fff; font-size: 13px; font-weight: 500; text-shadow: 0 0 3px #000, 0 0 6px #000; display: flex; align-items: center; gap: 5px; white-space: nowrap; pointer-events: none; }
 .ciudadM::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #000; }
@@ -33,7 +33,7 @@ dd { margin: 0; }
 
 header { position: absolute; z-index: 5; top: calc(var(--arriba) + 10px); left: 10px; right: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
 header > * { pointer-events: auto; }
-#misCiudades { display: flex; background: var(--vidrio); border-radius: 8px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+#misCiudades { margin-right: auto; display: flex; background: var(--vidrio); border-radius: 8px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
 #misCiudades button { border: 0; background: none; border-radius: 6px; padding: 0 13px; min-height: 40px; font-weight: 500; white-space: nowrap; color: var(--suave); }
 #misCiudades [aria-current="true"] { background: var(--texto); color: var(--fondo); font-weight: 600; }
 #misCiudades #mas { position: sticky; right: -3px; flex: none; background: #1a1e21; }
@@ -139,6 +139,43 @@ h3 { font-size: 1.05rem; font-weight: 600; margin: 18px 0 2px; }
 #modelos span:last-child { text-align: right; font-weight: 600; }
 footer { margin-top: 26px; text-align: center; font-size: .74rem; color: #6d757a; }
 
+#sobreMapa { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 92px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+#sobreMapa > * { pointer-events: auto; }
+#btnYo { margin-left: auto; }
+#btnYo[aria-pressed="true"] { color: #6db4ff; }
+#btnYo[aria-busy="true"] { opacity: .5; }
+.pildora { min-height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--texto); color: var(--fondo); font-weight: 600; }
+.yo { width: 16px; height: 16px; border-radius: 50%; background: #2f8cff; border: 3px solid #fff; box-shadow: 0 0 0 1px #0008, 0 0 0 9px #2f8cff33; pointer-events: none; }
+.kmRayo { padding: 1px 7px; border-radius: 5px; background: var(--vidrio); color: #ffe27a; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+#revision { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--alto); }
+#revision b { display: block; font-weight: 600; font-size: .86rem; color: var(--suave); }
+#rayoYo { font-weight: 500; }
+#btnCalificar { display: block; margin: 24px auto 0; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--suave); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.estrellas { display: flex; justify-content: space-between; margin: 14px 0 18px; max-width: 320px; }
+.estrellas button { width: 52px; height: 52px; border: 0; background: none; padding: 6px; }
+.estrellas svg { width: 40px; fill: none; stroke: #79838a; stroke-width: 1.4; stroke-linejoin: round; }
+.estrellas .si svg { fill: #f5b83d; stroke: #f5b83d; }
+.comentario { display: block; color: var(--suave); font-size: .9rem; }
+.comentario textarea { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; font-size: 1rem; color: var(--texto); background: var(--fondo); border: 1px solid #4a5257; border-radius: 7px; resize: vertical; }
+.hoja .datos small { display: block; color: var(--suave); font-size: .82rem; }
+.leyenda { margin-top: 18px; font-size: .92rem; }
+.barras.dias { height: 84px; margin-top: 8px; border-color: #454c51; }
+.barras.dias button { flex: 1; height: 100%; display: flex; align-items: flex-end; border: 0; padding: 0; background: none; }
+.barras.dias i { width: 100%; background: var(--lluvia); border-radius: 3px 3px 0 0; }
+.barras.dias .si i { background: var(--texto); }
+.filas { display: grid; gap: 7px; margin-top: 10px; }
+.filas div { display: grid; grid-template-columns: 8.6rem 1fr 2.6rem; gap: 10px; align-items: center; font-size: .95rem; }
+.filas i { height: 8px; }
+.filas b { display: block; height: 100%; min-width: 0; background: var(--lluvia); border-radius: 0 3px 3px 0; }
+.filas span:last-child { text-align: right; font-weight: 600; }
+.coment { list-style: none; padding: 0; margin: 4px 0 0; }
+.hoja .coment li { display: block; padding: 10px 0; border-bottom: 1px solid #353b40; overflow-wrap: anywhere; white-space: pre-line; }
+.hoja .coment li::before { content: none; }
+.coment small { display: block; color: var(--suave); }
+.coment b { font-weight: 600; }
+.coment details { margin-top: 4px; color: var(--suave); font-size: .92rem; }
+.coment summary { cursor: pointer; padding: 4px 0; }
+
 .velo { position: fixed; inset: 0; z-index: 20; background: #000a; display: flex; align-items: flex-end; justify-content: center; padding: 10px 10px calc(10px + var(--abajo)); animation: ver .18s; }
 .hoja { width: 100%; max-width: 460px; max-height: 92dvh; overflow-y: auto; background: var(--alto); border-radius: 14px; padding: 22px 20px 14px; animation: subir .24s cubic-bezier(.2,.9,.3,1); }
 .hoja h2 { font-size: 1.4rem; margin-bottom: 4px; text-wrap: balance; }
@@ -184,6 +221,7 @@ p + .fichas { margin-top: 14px; }
   #horas { margin: 12px -24px 0; padding: 0 18px 10px; scrollbar-width: thin; scrollbar-color: #454c51 transparent; }
   #asa { display: none; }
   #control { right: auto; width: 470px; bottom: 14px; }
+  #sobreMapa { right: auto; width: 470px; bottom: 84px; }
   .maplibregl-ctrl-bottom-right { bottom: 0 !important; }
   .velo { align-items: center; }
 }
