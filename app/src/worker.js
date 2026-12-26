@@ -1,7 +1,7 @@
 // Servidor de Alerta Tormentas (Cloudflare Workers): guarda el estado, los celulares
 // suscritos y envia las notificaciones Web Push (RFC 8291 y RFC 8292).
 
-const LUGARES = ["machala", "santa-rosa", "pasaje", "el-guabo", "arenillas", "huaquillas", "pinas", "portovelo", "zaruma"];
+const LUGARES = ["machala", "santa-rosa", "pasaje", "el-guabo", "arenillas", "huaquillas", "pinas", "portovelo", "zaruma", "ponce-enriquez", "cuenca"];
 // Solo se envia a los servicios oficiales de Apple, Google, Mozilla y Microsoft.
 const SERVICIOS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
 

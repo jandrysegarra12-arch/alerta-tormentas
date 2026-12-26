@@ -144,7 +144,11 @@ def contar_rayos(previo, rayos, desde, ahora):
     # desde cuando hay conteo, para no llamar "24 horas" a menos tiempo
     ini = (previo or {}).get("rayos_inicio")
     ini = max(datetime.fromisoformat(ini), ahora - timedelta(hours=24)) if ini else desde
-    return hist, ini.isoformat(timespec="seconds")
+    ini, antes = ini.isoformat(timespec="seconds"), (previo or {}).get("rayos_hist") or {}
+    nuevas = {k: q for k, q in ((previo or {}).get("rayos_desde") or {}).items() if q > ini}
+    if antes:
+        nuevas.update({k: desde.isoformat(timespec="seconds") for k in LUGARES if k not in antes})
+    return hist, ini, nuevas
 
 
 def analizar(ahora, con_pronostico=None, previo=None):
@@ -180,7 +184,7 @@ def analizar(ahora, con_pronostico=None, previo=None):
         e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora, inicio and datetime.fromisoformat(inicio))
         lugares[k] = e
     ve, vn = flujo(imgs)
-    hist, ini = contar_rayos(previo, todos, desde, ahora)
+    hist, ini, nuevas = contar_rayos(previo, todos, desde, ahora)
     estado = dict(
         formato=FORMATO, flujo=[np.clip(np.round(q), -120, 120).astype(int).ravel().tolist() for q in (ve, vn)],
         hora=ahora.isoformat(timespec="seconds"), imagen=imgs[-1][0].isoformat(),
@@ -190,7 +194,7 @@ def analizar(ahora, con_pronostico=None, previo=None):
         rayos=[[round(float(a), 1), round(float(b), 3), round(float(c), 3)]
                for a, b, c in rayos[np.argsort(rayos[:, 0])][:500]],
         pronostico=con_pronostico, inamhi=adv, inamhi_ok=adv_ok, aeropuerto=aer,
-        rayos_hist=hist, rayos_inicio=ini, rayos_hasta=ahora.isoformat(timespec="seconds"))
+        rayos_hist=hist, rayos_inicio=ini, rayos_desde=nuevas, rayos_hasta=ahora.isoformat(timespec="seconds"))
     local = imgs[-1][0].astimezone(EC)
     futuras = proyectar(imgs, finas[imgs[-1][0]], ve, vn, local.hour + local.minute / 60)
     return estado, finas, futuras

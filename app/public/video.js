@@ -35,15 +35,17 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
     l.strokeStyle = p === "PAIS" ? "#fff" : "rgba(10,20,30,.55)"; l.lineWidth = p === "PAIS" ? 2 : 1.2; l.stroke();
   }
   l.textBaseline = "middle";
-  const rotulo = (n, la, lo, mia, izq) => {
-    const x = X(lo), y = Y(la);
+  const rotulo = (n, la, lo, mia, izq, dy = 0) => {
+    const x = X(lo); let y = Y(la);
     l.beginPath(); l.arc(x, y, mia ? 8 : 4, 0, 7); l.fillStyle = mia ? "#ff6b4a" : "#fff"; l.fill();
     l.lineWidth = mia ? 3 : 1.5; l.strokeStyle = mia ? "#fff" : "#0f1113"; l.stroke();
+    y += dy;
     l.font = mia ? "600 27px Barlow" : "500 20px Barlow"; l.textAlign = izq ? "right" : "left";
     l.lineWidth = 4; l.strokeStyle = "rgba(8,12,16,.85)"; l.strokeText(n, x + (izq ? -15 : 15), y); l.fillStyle = "#fff"; l.fillText(n, x + (izq ? -15 : 15), y);
   };
-  for (const [n, la, lo] of REFERENCIA) if (X(lo) > 20 && X(lo) < w - 60 && Y(la) > R.y + 20 && Y(la) < R.y + R.h - 20) rotulo(n, la, lo, false, false);
-  for (const k of new Set([...mias, lugar])) rotulo(lugares[k][0], lugares[k][1], lugares[k][2], k === lugar, k !== lugar && lugares[k][2] <= lo0 + 0.05);
+  for (const [n, la, lo] of REFERENCIA) if (![...mias, lugar].some((k) => lugares[k][0] === n) && X(lo) > 20 && X(lo) < w - 60 && Y(la) > R.y + 20 && Y(la) < R.y + R.h - 20) rotulo(n, la, lo, false, false);
+  const vistas = [...new Set([...mias, lugar])].map((k) => ({ k, y: Y(lugares[k][1]), izq: k !== lugar && lugares[k][2] <= lo0 + 0.05 })), mover = separar(vistas, 27);
+  for (const { k, izq } of vistas) rotulo(lugares[k][0], lugares[k][1], lugares[k][2], k === lugar, izq, mover[k]);
 
   const gc = document.createElement("canvas"); gc.width = R.w; gc.height = R.h;
   const gl = gc.getContext("webgl2", { premultipliedAlpha: true, preserveDrawingBuffer: true }) || gc.getContext("webgl", { premultipliedAlpha: true, preserveDrawingBuffer: true });
@@ -73,7 +75,7 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
     }
     g.textBaseline = "alphabetic"; g.textAlign = "left";
     g.fillStyle = "#f2f3f1"; g.font = "600 46px Barlow"; g.fillText(nombre, 36, 78);
-    g.fillStyle = "#9aa1a6"; g.font = "500 24px Barlow"; g.fillText(`El Oro, Ecuador · ${fecha}`, 36, 116);
+    g.fillStyle = "#9aa1a6"; g.font = "500 24px Barlow"; g.fillText(`${["ponce-enriquez", "cuenca"].includes(lugar) ? "Azuay" : "El Oro"}, Ecuador · ${fecha}`, 36, 116);
     g.fillStyle = futuro ? "#ffb59f" : "#9aa1a6"; g.fillText(futuro ? "Proyección" : "Observado por satélite", 36, 160);
     g.textAlign = "right"; g.fillStyle = "#f2f3f1"; g.font = "600 108px 'Barlow Condensed'"; g.fillText(hora(t), w - 34, 134);
     // linea de tiempo

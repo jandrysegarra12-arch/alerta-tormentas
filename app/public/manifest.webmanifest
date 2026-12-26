@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Alerta Tormentas El Oro",
   "short_name": "Tormentas",
-  "description": "Avisa cuando se acerca una tormenta a tu ciudad en El Oro.",
+  "description": "Avisa cuando se acerca una tormenta a tu ciudad en El Oro o Azuay.",
   "lang": "es-EC",
   "start_url": "/",
   "scope": "/",

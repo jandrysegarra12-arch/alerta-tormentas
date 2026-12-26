@@ -36,6 +36,7 @@ header > * { pointer-events: auto; }
 #misCiudades { display: flex; background: var(--vidrio); border-radius: 8px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
 #misCiudades button { border: 0; background: none; border-radius: 6px; padding: 0 13px; min-height: 40px; font-weight: 500; white-space: nowrap; color: var(--suave); }
 #misCiudades [aria-current="true"] { background: var(--texto); color: var(--fondo); font-weight: 600; }
+#misCiudades #mas { position: sticky; right: -3px; flex: none; background: #1a1e21; }
 .icono { position: relative; flex: none; width: 46px; height: 46px; border-radius: 8px; border: 0; background: var(--vidrio); display: grid; place-items: center; }
 .icono svg, #btnInforme svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #punto { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--alerta); }
@@ -122,6 +123,7 @@ footer { margin-top: 26px; text-align: center; font-size: .74rem; color: #6d757a
 .hoja li::before { content: counter(p); font: 600 1.5rem/1 "Barlow Condensed", sans-serif; }
 .hoja li svg { width: 19px; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .fichas { display: flex; flex-wrap: wrap; gap: 7px; }
+p + .fichas { margin-top: 14px; }
 .fichas label { position: relative; }
 .fichas input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .fichas span { display: block; padding: 9px 14px; border-radius: 7px; border: 1px solid #4a5257; font-weight: 500; }

@@ -14,6 +14,8 @@ LUGARES = {
     "pinas": ("Piñas", -3.6810, -79.6810),
     "portovelo": ("Portovelo", -3.7160, -79.6190),
     "zaruma": ("Zaruma", -3.6910, -79.6110),
+    "ponce-enriquez": ("Ponce Enríquez", -3.0619, -79.7462),
+    "cuenca": ("Cuenca", -2.8974, -79.0045),
 }
 
 UMBRAL = -52.0        # tope de nube de tormenta (grados C)

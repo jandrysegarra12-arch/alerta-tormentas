@@ -1,6 +1,6 @@
 # Alerta Tormentas El Oro
 
-Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a una ciudad de El Oro, Ecuador.
+Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a una ciudad de El Oro, Ponce Enríquez o Cuenca (Ecuador).
 **https://tormentasproyeccion.pages.dev** · versión beta
 
 ## Cómo funciona

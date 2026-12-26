@@ -5,6 +5,7 @@ const LUGARES = {
   "pasaje": ["Pasaje", -3.3256, -79.8069], "el-guabo": ["El Guabo", -3.2386, -79.83],
   "arenillas": ["Arenillas", -3.556, -80.064], "huaquillas": ["Huaquillas", -3.476, -80.231],
   "pinas": ["Piñas", -3.681, -79.681], "portovelo": ["Portovelo", -3.716, -79.619], "zaruma": ["Zaruma", -3.691, -79.611],
+  "ponce-enriquez": ["Ponce Enríquez", -3.0619, -79.7462], "cuenca": ["Cuenca", -2.8974, -79.0045],
 };
 const REFERENCIA = [["Quito", -0.18, -78.47], ["Guayaquil", -2.19, -79.89], ["Cuenca", -2.9, -79.0], ["Loja", -3.99, -79.2], ["Manta", -0.95, -80.72], ["Esmeraldas", 0.96, -79.65], ["Lago Agrio", 0.09, -76.89]];
 const LIMITES = { fondo: [-85.5, -8.2, -72.5, 4], eloro: [-80.859375, -4.390228926463391, -78.92578125, -2.6357885741666056] };
@@ -132,15 +133,28 @@ function marca(html, la, lo, ancla, mover = [0, 0], alTocar) {
   marcas.push(m);
   return m;
 }
+// cuanto subir o bajar cada nombre para que dos ciudades cercanas no se encimen: l = [{ k, y, izq }]
+function separar(l, alto) {
+  const mover = {};
+  for (const lado of [true, false]) {
+    const g = l.filter((q) => q.izq === lado).sort((a, b) => a.y - b.y);
+    let antes = -1e9;
+    const p = g.map((q) => (antes = Math.max(q.y, antes + alto))), medio = g.reduce((s, q, i) => s + p[i] - q.y, 0) / (g.length || 1);
+    g.forEach((q, i) => (mover[q.k] = Math.round(p[i] - q.y - medio)));
+  }
+  return mover;
+}
+const A_LA_IZQUIERDA = ["huaquillas", "arenillas", "machala", "pinas"];
 function pintarMarcas() {
   marcas.forEach((m) => m.remove()); marcas = [];
   const cerca = mapa.getZoom() >= 7.6;
-  for (const [n, la, lo] of REFERENCIA) marca(`<div class="ciudadM">${n}</div>`, la, lo, "left", [-4, 0]);
+  for (const [n, la, lo] of REFERENCIA) if (n !== "Cuenca" || !(cerca || mias.includes("cuenca") || lugar === "cuenca")) marca(`<div class="ciudadM">${n}</div>`, la, lo, "left", [-4, 0]);
+  const juntas = cerca ? {} : separar([...new Set([...mias, lugar])].map((k) => ({ k, y: mapa.project([LUGARES[k][2], LUGARES[k][1]]).y, izq: A_LA_IZQUIERDA.includes(k) })), 19);
   for (const [k, [n, la, lo]] of Object.entries(LUGARES)) {
     const mia = mias.includes(k) || k === lugar;
     if (!mia && !cerca) continue;
-    const izq = ["huaquillas", "arenillas", "machala", "pinas"].includes(k), baja = cerca ? { zaruma: -5, portovelo: 7 }[k] || 0 : 0;
-    marca(`<div class="ciudadM${mia ? " mia" : ""}${k === lugar ? " activa" : ""}${izq ? " izq" : ""}">${n}</div>`, la, lo, izq ? "right" : "left", [izq ? 5 : -5, baja], () => elegir(k));
+    const izq = A_LA_IZQUIERDA.includes(k), baja = cerca ? { zaruma: -5, portovelo: 7 }[k] || 0 : 0;
+    marca(`<div class="ciudadM${mia ? " mia" : ""}${k === lugar ? " activa" : ""}${izq ? " izq" : ""}"><span style="transform:translateY(${juntas[k] || 0}px)">${n}</span></div>`, la, lo, izq ? "right" : "left", [izq ? 5 : -5, baja], () => elegir(k));
   }
   if (!estado) return;
   estado.tormentas.filter((s) => confiable(s) && s.area > 600 && s.lat > -5).sort((a, b) => b.area - a.area).slice(0, 4).forEach((s) => {
@@ -227,7 +241,7 @@ function pintarRayos() {
   const h = estado.rayos_hist?.[lugar], b = Math.floor(Date.parse(estado.hora) / 600000), e = estado.lugares[lugar];
   $("secRayos").hidden = !h;
   if (!h) return;
-  const suma = (n) => Object.entries(h).reduce((s, [q, v]) => s + (+q > b - n ? v : 0), 0), total = suma(144), ini = Date.parse(estado.rayos_inicio);
+  const suma = (n) => Object.entries(h).reduce((s, [q, v]) => s + (+q > b - n ? v : 0), 0), total = suma(144), ini = Date.parse(estado.rayos_desde?.[lugar] || estado.rayos_inicio);
   const dato = (a, v) => `<div><dt>${a}</dt><dd>${v}</dd></div>`, num = (v) => v.toLocaleString("es-EC");
   $("numRayos").innerHTML = dato("Últimos 10 min", estado.rayos_ok ? num(e.rayos30) : "Sin dato") + dato("Última hora", num(suma(6))) + dato(Date.now() - ini > 23.5 * 3600000 ? "Últimas 24 h" : `Desde las ${hhmm(ini)}`, num(total));
   const l = Array.from({ length: 36 }, (_, i) => h[b - 35 + i] || 0), mx = Math.max(...l);
@@ -254,7 +268,10 @@ function pintarCiudades() {
 function pintarPanel() {
   $("ciudad").textContent = LUGARES[lugar][0];
   const e = estado?.lugares?.[lugar];
-  if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos."; return; }
+  if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
+    for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
+    for (const x of ["secRayos", "secModelos", "secHoras", "secDias"]) $(x).hidden = true;
+    $("alerta").className = ""; return; }
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo;
   if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; }
   else {
@@ -380,13 +397,16 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
 const COMPARTIR = '<svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
 const activos = () => !!leer("suscrito") && hayPush && Notification.permission === "granted";
 
-const fichas = () => `<div class="fichas" id="fichas">${Object.entries(LUGARES).map(([k, v]) => `<label><input type="checkbox" value="${k}"${mias.includes(k) ? " checked" : ""}><span>${v[0]}</span></label>`).join("")}</div>`;
+const fichas = (marcadas = mias) => `<div class="fichas" id="fichas">${Object.entries(LUGARES).map(([k, v]) => `<label><input type="checkbox" value="${k}"${marcadas.includes(k) ? " checked" : ""}><span>${v[0]}</span></label>`).join("")}</div>`;
 function cuidarFichas() {
   const todas = [...$("fichas").querySelectorAll("input")];
   $("fichas").onchange = (e) => {
     const n = todas.filter((x) => x.checked).length;
-    if (n > MAX_CIUDADES || n === 0) e.target.checked = !e.target.checked;
+    if (n > MAX_CIUDADES) e.target.checked = false;
+    boton.disabled = !n;
   };
+  const boton = document.querySelector("#hojaCuerpo .principal");
+  boton.disabled = !todas.some((x) => x.checked);
   return () => {
     const s = todas.filter((x) => x.checked).map((x) => x.value);
     mias = [...mias.filter((k) => s.includes(k)), ...s.filter((k) => !mias.includes(k))];
@@ -394,6 +414,13 @@ function cuidarFichas() {
     if (!mias.includes(lugar)) lugar = mias[0];
     elegir(lugar);
   };
+}
+
+// primera vez que se abre: cada persona elige sus ciudades
+function hojaInicio() {
+  hoja(`<h2 id="hojaTitulo">Elige tus ciudades</h2><p>Hasta ${MAX_CIUDADES}. Se pueden cambiar después con el botón +.</p>${fichas([])}<button class="principal" id="hOk">Continuar</button>`);
+  const aplicar = cuidarFichas();
+  $("hOk").onclick = () => { mias = []; aplicar(); cerrar(); if (hayPush && !activos() && Notification.permission !== "denied") hojaActivar(true); };
 }
 
 function hojaCiudades() {
@@ -412,31 +439,54 @@ function hojaInstalarIOS() {
   $("hOk").onclick = cerrar;
 }
 
-function hojaActivar() {
+// donde se da el permiso si el navegador no lo pregunta o ya lo tiene bloqueado
+const esMovil = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+const pasosPermiso = () => (esIOS ? "<li><span>Abre <b>Ajustes</b> y entra en <b>Notificaciones</b></span></li><li><span>Elige <b>Tormentas</b> y activa <b>Permitir notificaciones</b></span></li><li><span>Vuelve a esta app</span></li>"
+  : `<li><span>Toca el ícono a la izquierda de la dirección <b>${location.host}</b></span></li><li><span>${esMovil ? "Entra en <b>Permisos</b> y luego en <b>Notificaciones</b>" : "Busca <b>Notificaciones</b>"}</span></li><li><span>Elige <b>Permitir</b>. Los avisos se activan solos</span></li>`);
+function hojaPermiso() {
+  hoja(`<h2 id="hojaTitulo">El navegador tiene bloqueadas las notificaciones</h2><p>Se permiten así:</p><ol>${pasosPermiso()}</ol><button class="principal" id="hOk">Ya las permití</button><p class="resultado" id="hTxt" aria-live="polite"></p>`);
+  $("hOk").onclick = () => (Notification.permission === "granted" ? terminarPermiso() : ($("hTxt").textContent = "Todavía aparecen bloqueadas. Si ya las permitiste, recarga la página."));
+}
+async function terminarPermiso() {
+  if (terminarPermiso.ocupado || Notification.permission !== "granted") return;
+  terminarPermiso.ocupado = true;
+  const decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
+  decir("Un momento…");
+  try { await suscribir(); decir("Listo. Te acaba de salir el primer aviso."); setTimeout(cerrar, 1800); } catch (e) { decir(motivo(e)); }
+  terminarPermiso.ocupado = false;
+}
+const motivo = (e) => (/push service|AbortError/i.test(`${e.name} ${e.message}`) ? "El navegador no pudo conectarse con su servicio de avisos. Prueba en Chrome o Edge, fuera de una ventana privada." : "No se pudo activar: " + e.message);
+// al permitirlas desde los ajustes del navegador, la suscripcion se completa sola
+if (hayPush) navigator.permissions?.query({ name: "notifications" }).then((p) => { p.onchange = () => { if (Notification.permission === "granted" && !$("velo").hidden && $("hTxt")) terminarPermiso(); }; }).catch(() => {});
+
+function hojaActivar(elegidas) {
+  if (Notification.permission === "denied") return hojaPermiso();
   const activo = activos();
   hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "Recibir avisos de tormenta"}</h2>
     <p>${activo ? `Activados en este dispositivo.${estado ? ` Última revisión del satélite: ${hhmm(estado.hora)}.` : ""}` : "La notificación llega aunque la app esté cerrada."}</p>
     <p>Avisa cuando una tormenta va hacia tu ciudad, cuando empieza o se intensifica, cada 3 horas si continúa y cuando termina.</p>
-    <h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}
+    ${elegidas === true ? "" : `<h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}`}
     <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>
     <button class="principal" id="hSi">${activo ? "Guardar" : "Activar avisos"}</button>
     ${activo ? '<button class="segundo" id="hProbar">Enviarme un aviso de prueba</button><button class="segundo" id="hSonido">${esIOS ? "Escuchar el sonido con la app abierta" : "Escuchar el sonido"}</button><button class="segundo" id="hBaja">Desactivar avisos</button>' : '<button class="segundo" id="hNo">Ahora no</button>'}
     <p class="fino">${esIOS ? "En iPhone, con la app cerrada, los avisos usan el sonido del sistema. " : ""}Estimación automática por satélite. No reemplaza los avisos del INAMHI.</p>
     <p class="resultado" id="hTxt" aria-live="polite"></p>`);
-  const aplicar = cuidarFichas(), decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
+  const aplicar = elegidas === true ? () => {} : cuidarFichas(), decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
   $("hSi").onclick = async () => {
     // El permiso se pide directo en el toque: iPhone lo exige asi.
     const permiso = Notification.requestPermission();
     aplicar(); guardar("minimo", $("hMin").checked ? "3" : "2"); guardar("resumen", $("hRes").checked ? "1" : "0");
-    $("hSi").disabled = true; decir("Un momento…");
+    $("hSi").disabled = terminarPermiso.ocupado = true; decir("Un momento…");
+    // Edge y Chrome a veces no abren la pregunta: solo dejan una campana en la barra de direcciones
+    const espera = setTimeout(() => { if (Notification.permission === "default") decir(esMovil ? "Elige Permitir en la pregunta del navegador." : "Elige Permitir en la pregunta del navegador. Si no aparece, toca la campana en la barra de direcciones."); }, 1500);
     try {
-      if ((await permiso) !== "granted") { decir(esIOS ? "No diste permiso. Actívalo en Ajustes → Notificaciones → Tormentas." : "No diste permiso. Actívalo en los ajustes de notificaciones del navegador."); return; }
+      if ((await permiso) !== "granted") { if (Notification.permission === "denied") hojaPermiso(); else decir(`La pregunta se cerró sin respuesta. Toca Activar avisos otra vez${esMovil ? "" : " o la campana en la barra de direcciones"}.`); return; }
       const r = await suscribir();
       if (r.envio === "ok" || r.envio === "guardado") { decir(r.envio === "ok" ? "Listo. Te acaba de salir el primer aviso." : "Guardado."); setTimeout(cerrar, 1800); }
       else decir("Quedó registrado, pero el aviso no salió: " + r.envio);
-    } catch (e) { decir("No se pudo activar: " + e.message); }
-    finally { if ($("hSi")) $("hSi").disabled = false; }
+    } catch (e) { decir(motivo(e)); }
+    finally { clearTimeout(espera); terminarPermiso.ocupado = false; if ($("hSi")) $("hSi").disabled = false; }
   };
   if ($("hNo")) $("hNo").onclick = () => { guardar("luego", Date.now()); cerrar(); };
   if (!activo) return;
@@ -466,7 +516,7 @@ async function mandar(ruta, datos) {
   return d;
 }
 async function suscribir() {
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, mal) => setTimeout(() => mal(new Error("recarga la página e inténtalo otra vez")), 10000))]);
   let s = await reg.pushManager.getSubscription();
   if (!s) {
     const { clave } = await (await fetch("/api/clave")).json();
@@ -482,7 +532,7 @@ function pedirAvisos(manual) {
   const hacePoco = Date.now() - (+leer("luego") || 0) < 86400000;
   if (esIOS && !instalada) { if (manual || !hacePoco) { if (!manual) guardar("luego", Date.now()); hojaInstalarIOS(); } return; }
   if (!hayPush) { if (manual) { hoja('<h2 id="hojaTitulo">Este navegador no permite avisos</h2><p>Abre la app en Chrome (Android) o en Safari con iOS 16.4 o superior.</p><button class="principal" id="hOk">Entendido</button>'); $("hOk").onclick = cerrar; } return; }
-  if (!manual && (leer("suscrito") || hacePoco)) return;
+  if (!manual && (leer("suscrito") || hacePoco || Notification.permission === "denied")) return;
   hojaActivar();
 }
 $("btnAvisos").onclick = () => pedirAvisos(true);
@@ -501,4 +551,4 @@ pintarCiudades(); marcarPunto(); $("ciudad").textContent = LUGARES[lugar][0]; ac
 if (activos() && leer("version") !== "2") suscribir().catch(() => {}); // pasa a varias ciudades a quien ya tenia avisos
 setInterval(actualizar, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) actualizar(); else parar(); });
-setTimeout(() => pedirAvisos(false), 1500);
+if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => pedirAvisos(false), 1500);
