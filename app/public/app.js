@@ -7,13 +7,14 @@ const LUGARES = {
   "pinas": ["Piñas", -3.681, -79.681], "portovelo": ["Portovelo", -3.716, -79.619], "zaruma": ["Zaruma", -3.691, -79.611],
 };
 const REFERENCIA = [["Quito", -0.18, -78.47], ["Guayaquil", -2.19, -79.89], ["Cuenca", -2.9, -79.0], ["Loja", -3.99, -79.2], ["Manta", -0.95, -80.72], ["Esmeraldas", 0.96, -79.65], ["Lago Agrio", 0.09, -76.89]];
-const MAX_CIUDADES = 4;
+const LIMITES = { fondo: [-85.5, -8.2, -72.5, 4], eloro: [-80.859375, -4.390228926463391, -78.92578125, -2.6357885741666056] };
+const MAX_CIUDADES = 4, MIN = 60000;
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const hayPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-const hhmm = (d) => new Date(d).toLocaleTimeString("es-EC", { hour: "numeric", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
+const hhmm = (d) => new Date(d).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 let mias = (leer("lugares") || leer("lugar") || "santa-rosa").split(",").filter((k) => LUGARES[k]).slice(0, MAX_CIUDADES);
@@ -21,316 +22,384 @@ if (!mias.length) mias = ["santa-rosa"];
 const pedido = new URLSearchParams(location.search).get("lugar");
 let lugar = LUGARES[pedido] ? pedido : mias.includes(leer("lugar")) ? leer("lugar") : mias[0];
 let estado = null, tipoAntes = null, instalador = null, vista = "satelite";
+const cielo = new Cielo();
 
 /* ---------- mapa ---------- */
 const QUIETO = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const ECUADOR = [[-81.3, -5.1], [-75.1, 1.5]];
-const esquinas = (o, s, e, n) => [[o, n], [e, n], [e, s], [o, s]];
-const SATELITE = {
-  version: 8,
-  sources: {
-    fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(-85.5, -8.2, -72.5, 4) },
-    limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA" },
-  },
-  layers: [
-    { id: "mar", type: "background", paint: { "background-color": "#0f2c52" } },
-    { id: "fondo", type: "raster", source: "fondo" },
-    { id: "vecinos", type: "fill", source: "limites", filter: ["in", ["get", "p"], ["literal", ["PER", "COL", "BRA"]]], paint: { "fill-color": "#0a1826", "fill-opacity": 0.5, "fill-antialias": false } },
-    { id: "provincias", type: "line", source: "limites", filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#0c1a28", "line-width": 0.8, "line-opacity": 0.55 } },
-    { id: "pais0", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#0c1a28", "line-width": 3.6, "line-opacity": 0.55 } },
-    { id: "pais", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#fff", "line-width": 1.7 } },
-  ],
-};
+const ECUADOR = [[-81.3, -5.1], [-75.1, 1.5]], HOLGURA = { top: 62, bottom: 84, left: 6, right: 6 };
+const esquinas = ([o, s, e, n]) => [[o, n], [e, n], [e, s], [o, s]];
+const VACIO = { type: "FeatureCollection", features: [] };
+const limites = fetch("/base.json").then((r) => r.json());
 const mapa = new maplibregl.Map({
-  container: "mapa", style: SATELITE, bounds: ECUADOR, fitBoundsOptions: { padding: { top: 60, bottom: 110, left: 6, right: 6 } },
-  minZoom: 4.6, maxZoom: 17.5, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, maxPitch: 72,
+  container: "mapa", bounds: ECUADOR, fitBoundsOptions: { padding: HOLGURA }, minZoom: 4.6, maxZoom: 12, maxPitch: 75,
+  pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: true, fadeDuration: 0,
+  style: {
+    version: 8,
+    sources: {
+      fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(LIMITES.fondo) },
+      eloro: { type: "image", url: "/fondo-eloro.webp", coordinates: esquinas(LIMITES.eloro) },
+      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo · Edificios: Microsoft (ODbL)" },
+      edificios: { type: "geojson", data: VACIO, tolerance: 0.05 }, rayos: { type: "geojson", data: VACIO },
+    },
+    layers: [
+      { id: "mar", type: "background", paint: { "background-color": "#0f2c52" } },
+      { id: "fondo", type: "raster", source: "fondo" },
+      { id: "vecinos", type: "fill", source: "limites", filter: ["in", ["get", "p"], ["literal", ["PER", "COL", "BRA"]]], paint: { "fill-color": "#0a1420", "fill-opacity": 0.42, "fill-antialias": false } },
+      { id: "eloro", type: "raster", source: "eloro", minzoom: 6.6, paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 6.6, 0, 7.6, 1] } },
+      { id: "provincias", type: "line", source: "limites", filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#0a121a", "line-width": 0.8, "line-opacity": 0.5 } },
+      { id: "pais0", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#0a121a", "line-width": 3, "line-opacity": 0.5 } },
+      { id: "pais", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#fff", "line-width": 1.4 } },
+      // maqueta: el centro de la ciudad ampliado 12 veces para que se vea debajo de la tormenta
+      { id: "edificios", type: "fill-extrusion", source: "edificios", layout: { visibility: "none" }, paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 1 } },
+    ],
+  },
 });
-mapa.touchZoomRotate.disableRotation();
-let marcas = [], pasos = [], cargados = new Set(), listoEstilo = false, reloj = null;
+mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
+let listo = false, marcas = [];
 
-function marca(html, la, lo, ancla = "left", mover = [-6, 0]) {
-  const d = document.createElement("div");
-  d.innerHTML = html;
-  const m = new maplibregl.Marker({ element: d, anchor: ancla, offset: mover }).setLngLat([lo, la]).addTo(mapa);
-  marcas.push(m);
-  return d;
+/* ---------- tiempo ---------- */
+let ahoraT = 0, t0 = 0, t1 = 0, andando = false, marcaReloj = 0;
+const esProyeccion = () => ahoraT > cielo.ultimo + 30000;
+function ponerTiempo(t, deBarra) {
+  ahoraT = Math.max(t0, Math.min(t1, t));
+  if (!deBarra) $("barra").value = (ahoraT - t0) / MIN;
+  $("horaImg").textContent = hhmm(ahoraT);
+  $("tipoImg").textContent = esProyeccion() ? "Proyección" : cielo.ultimo - ahoraT < 30000 ? "Última imagen" : "Observado";
+  const enVivo = Math.abs(ahoraT - cielo.ultimo) < 6 * MIN;
+  if (enVivo !== ponerTiempo.vivo && listo) { ponerTiempo.vivo = enVivo; verRayos(enVivo); }
+  mapa.triggerRepaint();
+}
+const verRayos = (v) => { mapa.setLayoutProperty("rayos", "visibility", v && vista === "satelite" ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
+const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
+function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); }
+function avanzar(ahora) {
+  if (!andando) return;
+  const dt = Math.min(ahora - marcaReloj, 60); marcaReloj = ahora;
+  let t = ahoraT + dt * 13 * 60; // 13 minutos reales por segundo
+  if (ahoraT >= t1) { avanzar.pausa = (avanzar.pausa || 0) + dt; t = avanzar.pausa > 900 ? ((avanzar.pausa = 0), t0) : t1; }
+  ponerTiempo(t); medir(dt);
+  requestAnimationFrame(avanzar);
+}
+$("barra").oninput = (e) => { parar(); cielo.cargar(t0, t1).catch(() => {}); ponerTiempo(t0 + e.target.value * MIN, true); };
+$("play").onclick = async () => {
+  if (andando) return parar();
+  if (!estado) return;
+  $("play").querySelector("path").setAttribute("d", ICONO.pausa); $("play").setAttribute("aria-label", "Pausar");
+  andando = true;
+  try { await cielo.cargar(t0, t1); } catch {}
+  if (!andando) return;
+  if (ahoraT >= t1 - MIN || Math.abs(ahoraT - cielo.ultimo) < MIN) ponerTiempo(t0);
+  marcaReloj = performance.now(); requestAnimationFrame(avanzar);
+};
+// si el celular no alcanza a dibujar fluido, se baja el detalle solo
+let capas3D = innerWidth < 900 ? 20 : 30, lentos = 0;
+function medir(dt) {
+  lentos = dt > 34 ? lentos + 1 : Math.max(0, lentos - 0.5);
+  if (lentos < 12) return;
+  lentos = 0;
+  if (vista === "volumen" && capas3D > 10) capas3D -= 4;
+  else if (mapa.getPixelRatio() > 1) mapa.setPixelRatio(Math.max(1, mapa.getPixelRatio() - 0.5));
 }
 
-const RUMBOS = ["al norte", "al noreste", "al este", "al sureste", "al sur", "al suroeste", "al oeste", "al noroeste"];
+/* ---------- capas de nubes ---------- */
+const merc = (lo, la) => maplibregl.MercatorCoordinate.fromLngLat([lo, la]);
+function cajaZona() { const [s, o, n, e] = cielo.zona, a = merc(o, n), b = merc(e, s); return [a.x, a.y, b.x, b.y]; }
+let pintor = null, destello = { x: 0, y: 0, f: 0, sig: 0 };
+const matriz = (a) => a?.defaultProjectionData?.mainMatrix || a;
+const capaPlana = { id: "nubes", type: "custom", renderingMode: "2d",
+  onAdd: (_, gl) => { pintor = new Pintor(gl, cielo); },
+  render: (gl, a) => { if (vista === "satelite" && estado) pintor.plano(matriz(a), cajaZona(), ahoraT); } };
+const capaVolumen = { id: "volumen", type: "custom", renderingMode: "2d",
+  render: (gl, a) => {
+    if (vista !== "volumen" || !estado) return;
+    const c = cajaZona(), [, la, lo] = LUGARES[lugar], m = merc(lo, la), b = (mapa.getBearing() * Math.PI) / 180, ya = performance.now();
+    relampago(ya);
+    pintor.tresD(matriz(a), c, ahoraT, { centro: [(m.x - c[0]) / (c[2] - c[0]), (m.y - c[1]) / (c[3] - c[1])], haciaCamara: [-Math.sin(b), Math.cos(b)],
+      tiempo: andando || !QUIETO ? ya / 1000 : 0, capas: capas3D, escalaZ: 0.55 / (40075 * Math.cos((la * Math.PI) / 180)), rayo: [destello.x, destello.y, destello.f] });
+  } };
+// los relampagos aparecen donde el satelite registro rayos de verdad
+function relampago(ya) {
+  const [s, o, n, e] = cielo.zona, [, la0, lo0] = LUGARES[lugar];
+  if (ya > destello.sig) {
+    const l = QUIETO || Math.abs(ahoraT - cielo.ultimo) > 15 * MIN ? [] : estado.rayos.filter(([, la, lo]) => Math.hypot(la - la0, lo - lo0) < 0.65);
+    destello.sig = ya + 900 + Math.random() * 60000 / (l.length + 8);
+    if (l.length) { const r = l[(Math.random() * l.length) | 0], a = merc(o, n), b = merc(e, s), m = merc(r[2], r[1]); destello.x = (m.x - a.x) / (b.x - a.x); destello.y = (m.y - a.y) / (b.y - a.y); destello.ini = ya; }
+  }
+  const d = ya - (destello.ini || -1e9);
+  destello.f = d < 420 ? 1.5 * Math.exp(-d / 110) * (d > 90 && d < 140 ? 0.25 : 1) : 0;
+}
+// en 3D la lluvia y las nubes tienen vida propia; se redibuja 30 veces por segundo y solo si se esta viendo
+setInterval(() => { if (vista === "volumen" && !andando && !document.hidden && !QUIETO && $("velo").hidden) mapa.triggerRepaint(); }, 33);
+
+function dibujoRayo() {
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = c.height = 40;
+  g.beginPath();
+  [[23, 3], [9, 22], [18, 22], [15, 37], [31, 16], [21, 16], [27, 3]].forEach(([x, y]) => g.lineTo(x, y));
+  g.closePath(); g.lineJoin = "round"; g.lineWidth = 4; g.strokeStyle = "#1c1500"; g.stroke(); g.fillStyle = "#ffe14d"; g.fill();
+  return g.getImageData(0, 0, 40, 40);
+}
+mapa.on("load", () => {
+  mapa.addLayer(capaPlana, "provincias");
+  mapa.addImage("rayo", dibujoRayo(), { pixelRatio: 2 });
+  mapa.addLayer({ id: "rayos", type: "symbol", source: "rayos", layout: { "icon-image": "rayo", "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.5, 9, 1], "icon-padding": 0, "icon-allow-overlap": ["step", ["zoom"], false, 8, true] } });
+  mapa.addLayer(capaVolumen);
+  mapa.setLight({ anchor: "map", position: [1.4, 315, 42], color: "#fff", intensity: 0.42 });
+  listo = true;
+  document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+  prepararMapa();
+});
+
+/* ---------- marcas ---------- */
+const PUNTOS = ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"];
 const angulo = (s) => (Math.atan2(s.ve, s.vn) * 180) / Math.PI;
 const confiable = (s) => s && s.conf >= 0.5 && Math.hypot(s.ve, s.vn) >= 8 && !(s.crece > 2 && s.area < 1500);
-
-function pintarMarcas(ahora = true) {
-  marcas.forEach((m) => m.remove());
-  marcas = [];
-  if (vista === "ciudad") return;
+function marca(html, la, lo, ancla, mover = [0, 0], alTocar) {
+  const d = document.createElement("div");
+  d.innerHTML = html;
+  if (alTocar) d.onclick = alTocar;
+  const m = new maplibregl.Marker({ element: d, anchor: ancla, offset: mover }).setLngLat([lo, la]).addTo(mapa);
+  marcas.push(m);
+  return m;
+}
+function pintarMarcas() {
+  marcas.forEach((m) => m.remove()); marcas = [];
+  if (vista === "volumen") {
+    for (const k of enMaqueta()) {
+      const e = estado?.lugares?.[k], f = e && e.tipo !== "nada";
+      const txt = !e ? "" : e.tipo === "aqui" ? "Tormenta en curso" : e.tipo === "viene" ? `Llegada ${hhmm(Date.parse(estado.hora) + e.eta * MIN)}` : "Sin tormenta";
+      marca(`<div class="asta${f ? " aviso" : ""}"><div>${LUGARES[k][0]}<small>${txt}</small></div></div>`, LUGARES[k][1], LUGARES[k][2], "bottom", [0, -6]);
+    }
+    return;
+  }
   const cerca = mapa.getZoom() >= 7.6;
-  for (const [n, la, lo] of REFERENCIA) marca(`<div class="ciudad">${n}</div>`, la, lo);
+  for (const [n, la, lo] of REFERENCIA) marca(`<div class="ciudadM">${n}</div>`, la, lo, "left", [-4, 0]);
   for (const [k, [n, la, lo]] of Object.entries(LUGARES)) {
     const mia = mias.includes(k) || k === lugar;
     if (!mia && !cerca) continue;
     const izq = ["huaquillas", "arenillas"].includes(k) || (k === "machala" && !cerca);
-    marca(`<div class="ciudad${mia ? " mia" : ""}${izq ? " izq" : ""}">${n}</div>`, la, lo, izq ? "right" : "left", [izq ? 6 : -6, 0]).onclick = () => elegir(k);
+    marca(`<div class="ciudadM${mia ? " mia" : ""}${k === lugar ? " activa" : ""}${izq ? " izq" : ""}">${n}</div>`, la, lo, izq ? "right" : "left", [izq ? 5 : -5, 0], () => elegir(k));
   }
-  if (!ahora || !estado) return;
-  estado.tormentas.filter((s) => confiable(s) && s.area > 300).sort((a, b) => b.area - a.area).slice(0, 5).forEach((s) => {
-    const a = angulo(s);
-    marca(`<div class="flecha"><svg viewBox="0 0 24 24" style="transform:rotate(${a}deg)"><path d="M12 2 20 21l-8-5-8 5z"/></svg><span>Va ${RUMBOS[((Math.round(a / 45) % 8) + 8) % 8]}</span></div>`, s.lat, s.lon, "center", [0, 0]);
+  if (!estado) return;
+  estado.tormentas.filter((s) => confiable(s) && s.area > 600 && s.lat > -5).sort((a, b) => b.area - a.area).slice(0, 4).forEach((s) => {
+    marca(`<div class="rumbo"><svg viewBox="0 0 24 24" style="transform:rotate(${angulo(s)}deg)"><path d="M12 2 20 21l-8-5-8 5z"/></svg><span>${Math.round(Math.hypot(s.ve, s.vn))} km/h</span></div>`, s.lat, s.lon, "center").flecha = true;
   });
 }
 
-function dibujoRayo() {
-  const c = document.createElement("canvas"), g = c.getContext("2d");
-  c.width = c.height = 48;
-  g.beginPath();
-  [[27, 3], [10, 27], [22, 27], [18, 45], [38, 19], [26, 19], [32, 3]].forEach(([x, y]) => g.lineTo(x, y));
-  g.closePath();
-  g.lineJoin = "round"; g.lineWidth = 5; g.strokeStyle = "#3a2500"; g.stroke();
-  g.fillStyle = "#ffe23d"; g.fill();
-  return g.getImageData(0, 0, 48, 48);
-}
-
-function caja(ve = 0, vn = 0, min = 0) {
-  const [s, o, n, e] = estado.zona, dx = (ve * min) / 60 / 111.1, dy = (vn * min) / 60 / 110.6;
-  return esquinas(o + dx, s + dy, e + dx, n + dy);
-}
-
-// temperatura del tope -> color: nubes blancas y color solo en las tormentas
-const PALETA = [[-88, 255, 235, 255, 250], [-80, 214, 60, 190, 245], [-72, 214, 20, 40, 242], [-64, 247, 90, 25, 238], [-57, 255, 196, 40, 232], [-51, 255, 246, 214, 226],
-  [-46, 255, 255, 255, 222], [-30, 246, 249, 253, 188], [-12, 232, 239, 248, 108], [4, 222, 232, 245, 34], [14, 220, 230, 245, 0]];
-const TABLA = Array.from({ length: 256 }, (_, v) => {
-  const t = (v / 255) * 105 - 90, k = PALETA.findIndex((p) => p[0] >= t);
-  if (k === 0) return PALETA[0].slice(1);
-  if (k < 0) return PALETA.at(-1).slice(1);
-  const a = PALETA[k - 1], b = PALETA[k], f = (t - a[0]) / (b[0] - a[0]);
-  return [1, 2, 3, 4].map((q) => a[q] + (b[q] - a[q]) * f);
-});
-async function colorear(url) {
-  const im = new Image();
-  im.src = url;
-  await im.decode();
-  const c = document.createElement("canvas"), w = (c.width = im.naturalWidth), h = (c.height = im.naturalHeight);
-  const g = c.getContext("2d", { willReadFrequently: true });
-  g.drawImage(im, 0, 0);
-  const d = g.getImageData(0, 0, w, h), p = d.data;
-  for (let y = 0, i = 0; y < h; y++) {
-    const fy = Math.min(1, Math.min(y, h - 1 - y) / 90);
-    for (let x = 0; x < w; x++, i += 4) {
-      const q = TABLA[p[i + 1]], fx = Math.min(x, w - 1 - x) / 90; // el borde se desvanece
-      p[i] = q[0]; p[i + 1] = q[1]; p[i + 2] = q[2]; p[i + 3] = q[3] * fy * (fx < 1 ? fx : 1);
-    }
-  }
-  g.putImageData(d, 0, 0);
-  return c;
-}
-
-function cargarNube(i) {
-  const id = "nube" + i, de = estado;
-  if (cargados.has(i) || !listoEstilo) return;
-  cargados.add(i);
-  colorear(`/api/cuadro/${estado.cuadros[i]}.webp`).then((canvas) => {
-    if (de !== estado || !listoEstilo || vista !== "satelite" || mapa.getSource(id)) return;
-    mapa.addSource(id, { type: "canvas", canvas, animate: false, coordinates: caja() });
-    mapa.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-opacity-transition": { duration: QUIETO ? 0 : 260 }, "raster-fade-duration": 0 } }, "provincias");
-    mostrarPaso(+$("barra").value);
-  }).catch(() => cargados.delete(i));
-}
-
 function prepararMapa() {
-  if (!estado || !listoEstilo || vista !== "satelite") return;
-  for (const i of cargados) if (mapa.getSource("nube" + i)) { mapa.removeLayer("nube" + i); mapa.removeSource("nube" + i); }
-  cargados.clear();
-  const h = (c) => Date.UTC(+c.slice(0, 4), +c.slice(4, 6) - 1, +c.slice(6, 8), +c.slice(8, 10), +c.slice(10, 12)) + 300000;
-  const n = estado.cuadros.length, ini = Math.max(0, n - 7);
-  pasos = [];
-  for (let i = ini; i < n; i++) pasos.push({ i, t: h(estado.cuadros[i]), min: 0 });
-  const ult = pasos.at(-1);
-  // la proyeccion sigue a la tormenta que importa a la ciudad elegida; si no, al conjunto
-  const suya = estado.tormentas[estado.lugares[lugar]?.tormenta], fiables = estado.tormentas.filter(confiable);
-  let v = confiable(suya) ? suya : null;
-  if (!v && fiables.length) {
-    const a = fiables.reduce((q, s) => q + s.area, 0);
-    v = { ve: fiables.reduce((q, s) => q + s.ve * s.area, 0) / a, vn: fiables.reduce((q, s) => q + s.vn * s.area, 0) / a };
-  }
-  if (v) for (let m = 10; m <= 60; m += 10) pasos.push({ i: ult.i, t: ult.t + m * 60000, min: m, v });
-  $("barra").max = pasos.length - 1;
-  $("barra").value = n - 1 - ini;
-  const rayos = { type: "FeatureCollection", features: estado.rayos.map(([, la, lo]) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lo, la] } })) };
-  if (mapa.getSource("rayos")) mapa.getSource("rayos").setData(rayos);
-  else {
-    if (!mapa.hasImage("rayo")) mapa.addImage("rayo", dibujoRayo(), { pixelRatio: 2 });
-    mapa.addSource("rayos", { type: "geojson", data: rayos });
-    mapa.addLayer({ id: "rayos", type: "symbol", source: "rayos", layout: { "icon-image": "rayo", "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.45, 9, 0.95], "icon-padding": 0, "icon-allow-overlap": ["step", ["zoom"], false, 8, true] } });
-  }
-  cargarNube(ult.i);
-  mostrarPaso(n - 1 - ini);
+  if (!estado || !listo) return;
+  cielo.poner(estado);
+  t0 = Math.max(cielo.inicio, cielo.ultimo - 60 * MIN); t1 = cielo.ultimo + 60 * MIN;
+  $("barra").max = (t1 - t0) / MIN;
+  $("barra").style.setProperty("--corte", ((cielo.ultimo - t0) / (t1 - t0)) * 100 + "%");
+  mapa.getSource("rayos").setData({ type: "FeatureCollection", features: estado.rayos.map(([, la, lo]) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [lo, la] } })) });
+  pintarMarcas(); ponerTiempo.vivo = null;
+  cielo.cargar(cielo.ultimo, cielo.ultimo).then(() => ponerTiempo(cielo.ultimo)).catch(() => {});
 }
 
-let enAhora = null;
-function mostrarPaso(k) {
-  const p = pasos[k];
-  if (!p || !listoEstilo || vista !== "satelite") return;
-  cargarNube(p.i);
-  // mientras una imagen no termina de cargar se deja la anterior
-  if (mapa.getLayer("nube" + p.i)) for (const i of cargados) if (mapa.getLayer("nube" + i)) mapa.setPaintProperty("nube" + i, "raster-opacity", i === p.i ? 1 : 0);
-  const ult = pasos.findLast((x) => !x.min), ahora = p === ult;
-  if (p.i === ult.i) mapa.getSource("nube" + ult.i)?.setCoordinates(caja(p.v?.ve, p.v?.vn, p.min));
-  document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-  mapa.setLayoutProperty("rayos", "visibility", ahora ? "visible" : "none");
-  if (ahora !== enAhora) { enAhora = ahora; pintarMarcas(ahora); }
-  $("horaImg").innerHTML = `<b>${hhmm(p.t)}</b>${p.min ? "Estimado" : ahora ? "Lo último" : "Antes"}`;
+/* ---------- vista 3D ---------- */
+const AMPLIA = 12, km = (a, b) => Math.hypot((a[1] - b[1]) * 110.6, (a[2] - b[2]) * 111);
+function enMaqueta() {
+  const l = [lugar];
+  for (const k of mias) if (!l.includes(k) && l.every((q) => km(LUGARES[k], LUGARES[q]) > 10.5)) l.push(k);
+  return l;
 }
-
-const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
-const icono = (q) => $("play").querySelector("path").setAttribute("d", ICONO[q]);
-function parar() { clearInterval(reloj); reloj = null; icono("play"); }
-$("barra").oninput = (e) => { parar(); mostrarPaso(+e.target.value); };
-$("play").onclick = () => {
-  if (reloj) return parar();
-  if (!pasos.length) return;
-  pasos.forEach((p) => cargarNube(p.i));
-  icono("pausa");
-  let k = -1;
-  reloj = setInterval(() => { k = (k + 1) % (pasos.length + 2); const q = Math.min(k, pasos.length - 1); $("barra").value = q; mostrarPaso(q); }, 520);
-};
-
-// Ciudad ilustrada: calles de OpenStreetMap y contornos de edificios de Microsoft; las alturas estan exageradas
-// y variadas a proposito, porque no hay registro de la altura de cada casa.
-const deNoche = () => { const h = +new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Guayaquil" }); return h < 6 || h >= 18; };
-function vistaCiudad() {
-  const noche = deNoche(), capas = mapa.getStyle().layers;
-  for (const l of capas) if (l["source-layer"] === "building" || l.type === "fill-extrusion") mapa.setLayoutProperty(l.id, "visibility", "none");
-  const dia = ["#ffb38a", "#ffd27d", "#fbf4e4", "#8ecae6", "#f49097", "#b8e0c2"], luces = ["#ffcf6b", "#6d90cc", "#ff9f5a", "#577ab5", "#ffe3a1", "#8f7bc9"];
-  const color = ["match", ["get", "c"]];
-  (noche ? luces : dia).forEach((c, i) => (i < 5 ? color.push(i, c) : color.push(c)));
-  mapa.addSource("edificios", { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Edificios: Microsoft (ODbL)", tolerance: 0.1 });
-  mapa.addLayer({ id: "edificios", type: "fill-extrusion", source: "edificios", minzoom: 12.5,
-    paint: { "fill-extrusion-color": color, "fill-extrusion-height": ["*", ["get", "h"], 1.9], "fill-extrusion-opacity": 1, "fill-extrusion-vertical-gradient": true } },
-    capas.find((l) => l.type === "symbol" && l["source-layer"] !== "transportation_name")?.id);
-  ponerEdificios();
-  mapa.setLight({ anchor: "viewport", position: [1.3, 215, 38], color: noche ? "#cfdcff" : "#fff6e0", intensity: noche ? 0.45 : 0.5 });
-  mapa.setSky(noche
-    ? { "sky-color": "#0b1734", "horizon-color": "#3b4f86", "fog-color": "#1d2b50", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.75 }
-    : { "sky-color": "#5fb4f0", "horizon-color": "#e6f4ff", "fog-color": "#e9f3fa", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.8 });
-  girar();
-}
-
-async function ponerEdificios() {
-  const k = lugar;
-  try {
-    const d = await (await fetch(`/edificios/${k}.json`)).json();
-    if (k !== lugar || vista !== "ciudad") return;
-    const [lo, la] = d.c;
-    mapa.getSource("edificios")?.setData({ type: "FeatureCollection", features: d.e.map((e) => {
+let maquetaDe = "";
+async function ponerMaqueta() {
+  const l = enMaqueta(), id = l.join();
+  if (id === maquetaDe) return;
+  maquetaDe = id;
+  const claros = ["#fffaf0", "#f6eddd", "#e9dfcc", "#fff3df", "#e2dacb", "#f7e6cb"], grises = ["#c9c8c4", "#bdbcb8", "#b1b1ae", "#c4c2bc", "#a9a9a6", "#bfbbb2"], f = [];
+  await Promise.all(l.map(async (k) => {
+    const d = await (await fetch(`/edificios/${k}.json`)).json(), [lo, la] = d.c, tono = k === lugar ? claros : grises;
+    for (const e of d.e) {
+      if (Math.hypot(e[2], e[3]) > 4300) continue; // el centro de la ciudad
       const r = [];
-      for (let i = 2; i < e.length; i += 2) r.push([lo + e[i] / 1e6, la + e[i + 1] / 1e6]);
+      for (let i = 2; i < e.length; i += 2) r.push([lo + (e[i] * AMPLIA) / 1e6, la + (e[i + 1] * AMPLIA) / 1e6]);
       r.push(r[0]);
-      return { type: "Feature", properties: { h: e[0], c: e[1] }, geometry: { type: "Polygon", coordinates: [r] } };
-    }) });
-  } catch {}
+      f.push({ type: "Feature", properties: { h: e[0] * 24, c: tono[e[1]] }, geometry: { type: "Polygon", coordinates: [r] } });
+    }
+  })).catch(() => { maquetaDe = ""; });
+  if (maquetaDe === id) mapa.getSource("edificios").setData({ type: "FeatureCollection", features: f });
 }
-
-// giro lento de la camara hasta que la persona toque el mapa
-let giro = 0;
-function girar() {
-  cancelAnimationFrame(giro);
-  if (QUIETO) return;
-  let antes = performance.now();
-  const paso = (t) => {
-    if (vista !== "ciudad") return;
-    if (t - antes > 33) { if (!document.hidden) mapa.setBearing(mapa.getBearing() + Math.min(t - antes, 100) * 0.004); antes = t; }
-    giro = requestAnimationFrame(paso);
-  };
-  giro = requestAnimationFrame(paso);
+function camara3D(animar) {
+  const [, la, lo] = LUGARES[lugar], e = estado?.lugares?.[lugar], s = e && estado.tormentas[e.tormenta];
+  // se mira hacia la tormenta
+  const rumbo = s ? (Math.atan2(s.lon - lo, s.lat - la) * 180) / Math.PI : 0;
+  mapa.flyTo({ center: [lo, la], zoom: innerWidth < 900 ? 10.5 : 10.9, pitch: 68, bearing: rumbo, padding: { top: 120, bottom: 0, left: 0, right: 0 }, duration: animar && !QUIETO ? 1800 : 0, essential: true });
 }
-for (const ev of ["mousedown", "touchstart", "wheel"]) mapa.on(ev, () => cancelAnimationFrame(giro));
-
-mapa.on("style.load", () => {
-  listoEstilo = true; cargados.clear(); enAhora = null;
-  if (vista === "ciudad") { vistaCiudad(); pintarMarcas(); } else { prepararMapa(); if (!estado) pintarMarcas(); }
-});
-let zoomCerca = false;
-mapa.on("zoomend", () => { const c = mapa.getZoom() >= 7.6; if (c !== zoomCerca) { zoomCerca = c; if (vista === "satelite") pintarMarcas(enAhora !== false); } });
-
-const irACiudad = () => { const [, la, lo] = LUGARES[lugar]; mapa.jumpTo({ center: [lo, la], zoom: 16.1, pitch: 66, bearing: -20 }); };
 function cambiarVista(v) {
-  if (v === vista) return;
-  parar(); vista = v; listoEstilo = false; document.body.dataset.vista = v;
+  if (v === vista || !listo) return;
+  vista = v; document.body.dataset.vista = v;
   document.querySelectorAll(".vistas button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.vista === v));
-  marcas.forEach((m) => m.remove()); marcas = [];
-  if (v === "ciudad") {
-    mapa.dragRotate.enable(); mapa.touchZoomRotate.enableRotation(); mapa.touchPitch.enable();
-    irACiudad(); mapa.setStyle(`https://tiles.openfreemap.org/styles/${deNoche() ? "fiord" : "liberty"}`, { diff: false });
-  } else {
-    mapa.dragRotate.disable(); mapa.touchZoomRotate.disableRotation();
-    mapa.jumpTo({ pitch: 0, bearing: 0 });
-    mapa.fitBounds(ECUADOR, { padding: { top: 60, bottom: 110, left: 6, right: 6 }, animate: false });
-    mapa.setStyle(SATELITE, { diff: false });
+  const tres = v === "volumen";
+  mapa.setLayoutProperty("edificios", "visibility", tres ? "visible" : "none");
+  for (const c of ["provincias"]) mapa.setLayoutProperty(c, "visibility", tres ? "none" : "visible");
+  if (tres) { mapa.dragRotate.enable(); mapa.touchZoomRotate.enableRotation(); mapa.touchPitch.enable(); ponerMaqueta(); camara3D(true); }
+  else {
+    mapa.dragRotate.disable(); mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
+    mapa.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    mapa.fitBounds(ECUADOR, { padding: HOLGURA, pitch: 0, bearing: 0, duration: QUIETO ? 0 : 1200, essential: true });
   }
+  pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
 }
 document.querySelectorAll(".vistas button").forEach((b) => (b.onclick = () => cambiarVista(b.dataset.vista)));
+let zoomCerca = false;
+mapa.on("zoomend", () => { const c = mapa.getZoom() >= 7.6; if (c !== zoomCerca) { zoomCerca = c; if (vista === "satelite") { pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT); } } });
+
+/* ---------- iconos del tiempo ---------- */
+const NUBE = "M9 23a5.5 5.5 0 0 1-.6-10.97A7.5 7.5 0 0 1 22.7 11 6 6 0 0 1 23 23Z";
+const gotas = (n) => [10, 15.5, 21].slice(0, n).map((x, i) => `<path d="M${x + (n === 1 ? 5 : 0)} ${25 + (i % 2)}l-1.6 4" stroke="#62a8dc" stroke-width="2" stroke-linecap="round"/>`).join("");
+function icono(q) {
+  const sol = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f5b83d"/>`, luna = (x, y) => `<path d="M${x} ${y}a7 7 0 1 0 7.5 9.6A6 6 0 0 1 ${x} ${y}Z" fill="#d5dae0"/>`;
+  const nube = (c) => `<path d="${NUBE}" fill="${c}"/>`;
+  return `<svg viewBox="0 0 32 32" fill="none" aria-hidden="true">${{
+    sol: sol(16, 16, 8), luna: luna(14, 8), solnube: sol(21, 10, 6) + nube("#dfe3e6"), lunanube: luna(20, 3) + nube("#aab2b8"), nube: nube("#aab2b8"),
+    llovizna: nube("#b9c1c7") + gotas(1), lluvia: nube("#98a2a9") + gotas(3), tormenta: nube("#7c868e") + '<path d="m17 19-4.5 6.5h3.6L14.5 31l6-7.5h-3.8L18.5 19Z" fill="#ffd84a"/>',
+  }[q]}</svg>`;
+}
+const cual = (mm, prob, nubes, h) => { const dia = h >= 6 && h < 18; return mm >= 4 ? "tormenta" : mm >= 0.3 ? "lluvia" : mm >= 0.1 && prob >= 50 ? "llovizna" : nubes >= 70 ? "nube" : nubes >= 25 ? (dia ? "solnube" : "lunanube") : dia ? "sol" : "luna"; };
+const NOMBRE = { sol: "Despejado", luna: "Despejado", solnube: "Parcialmente nublado", lunanube: "Parcialmente nublado", nube: "Nublado", llovizna: "Llovizna", lluvia: "Lluvia", tormenta: "Lluvia fuerte" };
 
 /* ---------- panel ---------- */
-const cuanto = (mm) => (mm < 1 ? "Casi nada de lluvia" : mm < 5 ? "Poca lluvia" : mm < 15 ? "Lluvia moderada" : mm < 35 ? "Va a llover harto" : "Lluvia muy fuerte");
-const hora = (h) => (h % 24 === 0 ? "medianoche" : h % 24 === 1 ? "la 1:00" : `las ${h % 24}:00`);
-const tramo = (x) => `entre ${hora(x.ini)} y ${hora(x.fin)}`;
-const dibujo = (mm, prob, nubes, h) => (mm >= 4 ? "⛈️" : mm >= 0.3 ? "🌧️" : mm >= 0.1 && prob >= 50 ? "🌦️" : nubes >= 65 ? "☁️" : h >= 6 && h < 18 ? (nubes >= 30 ? "⛅" : "☀️") : "🌙");
+const dosCifras = (h) => String(h % 24).padStart(2, "0") + ":00";
+const tramo = (x) => `${dosCifras(x.ini)} a ${x.fin % 24 === 0 ? "24:00" : dosCifras(x.fin)}`;
+const fuerza = (m) => (m >= 25 ? "Muy fuerte" : m >= 8 ? "Fuerte" : m >= 2.5 ? "Moderada" : "Débil");
+const ABREV = { norte: "N", noreste: "NE", este: "E", sureste: "SE", sur: "S", suroeste: "SO", oeste: "O", noroeste: "NO" };
+const minutos = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+const horaPron = (p) => Math.max(0, Math.floor((Date.now() - Date.parse(p.desde + ":00-05:00")) / 3600000));
+function proximaLluvia(p) {
+  if (!p?.ventanas) return null;
+  const ya = horaPron(p), x = p.ventanas.find((q) => q.fin > ya);
+  if (!x) return null;
+  const d = Math.floor(x.ini / 24), dia = d === 0 ? "" : d === 1 ? "mañana " : new Date(p.dias[d].fecha + "T12:00").toLocaleDateString("es-EC", { weekday: "short" }) + " ";
+  return x.ini <= ya ? `Desde ahora hasta las ${x.fin % 24 === 0 ? "24:00" : dosCifras(x.fin)}` : `${dia}${tramo(x)}`.replace(/^./, (c) => c.toUpperCase());
+}
+
+// los mismos datos sirven para el panel y para el informe en video
+function resumen(k) {
+  const e = estado.lugares[k], p = estado.pronostico?.[k], base = Date.parse(estado.hora), f = [], alerta = e.tipo !== "nada";
+  const mov = e.vel == null ? null : e.vel < 5 ? "Estacionaria" : `${e.vel} km/h ${ABREV[e.rumbo]}`;
+  const inten = e.mmh >= 0.5 ? fuerza(e.mmh) : null;
+  if (e.tipo === "aqui") {
+    if (e.eta === 0) f.push(["Fin estimado", e.brote || !e.dura ? "Sin definir" : e.dura_min ? `> ${hhmm(base + 120 * MIN)}` : hhmm(base + Math.max(e.dura, 20) * MIN)]);
+    if (e.eta === 0 && e.dura && !e.brote) f.push(["Duración restante", e.dura_min ? "Más de 2 h" : e.dura <= 20 ? "Menos de 30 min" : minutos(e.dura)]);
+    if (inten) f.push(["Intensidad", inten]);
+  } else if (e.tipo === "viene") {
+    f.push(["Llegada estimada", hhmm(base + e.eta * MIN)], ["Tiempo de llegada", minutos(Math.max(5, Math.round((base + e.eta * MIN - Date.now()) / MIN / 5) * 5))]);
+    if (e.dura && !e.brote) f.push(["Duración", e.dura_min ? "Más de 2 h" : minutos(e.dura)]);
+    f.push(["Distancia", `${e.dist} km ${ABREV[e.donde] || ""}`]);
+    if (inten) f.push(["Intensidad", inten]);
+  } else {
+    const l = proximaLluvia(p);
+    f.push(["Próxima lluvia", l || "Sin lluvia en 7 días"]);
+    if (e.dist != null && !e.resto) f.push(["Tormenta cercana", `${e.dist} km ${ABREV[e.donde] || ""}`]);
+  }
+  if (alerta && mov) f.push(["Movimiento", mov]);
+  if (alerta && e.tend != null) f.push(["Tendencia", e.tend > 0 ? "En aumento" : e.tend < 0 ? "Debilitándose" : "Estable"]);
+  f.push(["Rayos en 30 km", estado.rayos_ok ? String(e.rayos30) : "Sin dato"]);
+  return { titulo: e.titulo, texto: e.texto, alerta, filas: f };
+}
 
 function pintarCiudades() {
   const ver = mias.includes(lugar) ? mias : [...mias, lugar];
-  $("misCiudades").innerHTML = ver.map((k) => `<button data-k="${k}" aria-current="${k === lugar}">${LUGARES[k][0]}</button>`).join("") + '<button id="mas" aria-label="Agregar ciudad">+</button>';
+  $("misCiudades").innerHTML = ver.map((k) => `<button data-k="${k}" aria-current="${k === lugar}">${LUGARES[k][0]}</button>`).join("") + '<button id="mas" aria-label="Elegir ciudades">+</button>';
   $("misCiudades").querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => elegir(b.dataset.k)));
   $("mas").onclick = () => hojaCiudades();
 }
 
 function pintarPanel() {
+  $("ciudad").textContent = LUGARES[lugar][0];
   const e = estado?.lugares?.[lugar];
-  if (!e) { $("titular").textContent = "Todavía no hay datos"; $("detalle").textContent = "Vuelve a abrir la app en unos minutos."; return; }
-  const viejo = (Date.now() - Date.parse(estado.imagen)) / 60000 > 60;
-  document.body.dataset.tipo = viejo ? "nada" : e.tipo;
-  document.body.dataset.fuerza = !viejo && e.tipo === "aqui" ? e.nivel : 0;
-  $("icono").textContent = viejo ? "🛰️" : { aqui: "⛈️", viene: "🌩️", nada: "✅" }[e.tipo];
-  $("titular").textContent = viejo ? "Datos atrasados" : e.titulo;
-  $("detalle").textContent = viejo ? `La última imagen es de las ${hhmm(Date.parse(estado.imagen) + 300000)}.` : e.texto;
-  $("frescura").textContent = `Última imagen: ${hhmm(Date.parse(estado.imagen) + 300000)}.`;
-  const p = estado.pronostico?.[lugar];
-  for (const s of ["ahora", "secHoras", "secDias"]) $(s).hidden = !p?.ventanas;
-  if (!p?.ventanas) return;
-  $("ahora").innerHTML = `<div class="grados">${Math.round(p.temp)}°C</div><dl><div><dt>Se siente</dt><dd>${Math.round(p.sens)} °C</dd></div><div><dt>Humedad</dt><dd>${p.hum} %</dd></div><div><dt>Viento</dt><dd>${Math.round(p.viento)} km/h</dd></div></dl>`;
-  const ya = Math.max(0, Math.floor((Date.now() - Date.parse(p.desde + ":00-05:00")) / 3600000));
-  const prox = p.ventanas.filter((x) => x.fin > ya && x.ini < ya + 14);
-  $("fraseHoy").innerHTML = prox.length
-    ? "Puede llover " + prox.slice(0, 2).map((x) => `<b>${x.ini <= ya ? `desde ahora hasta ${hora(x.fin)}` : tramo(x)}</b>`).join(" y ") + "."
-    : "No se espera lluvia en las próximas horas.";
+  if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos."; return; }
+  const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo;
+  if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; }
+  else {
+    const r = resumen(lugar);
+    $("alerta").className = r.alerta ? "activa" : "";
+    $("titular").textContent = r.titulo;
+    $("detalle").textContent = r.alerta ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
+    $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
+  }
+  const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
+  $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
+  if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
+  const ya = horaPron(p);
+  $("grados").innerHTML = `${Math.round(p.temp)}<sup>°C</sup>`;
+  $("cielo").textContent = `${e.tipo === "aqui" && e.eta === 0 && !viejo ? "Tormenta" : NOMBRE[cual(p.horas[ya], p.prob[ya], p.nubes[ya], ya % 24)]} · Máx. ${p.dias[0].tmax}° Mín. ${p.dias[0].tmin}°`;
+  $("medidas").innerHTML = [["Sensación", `${Math.round(p.sens)} °C`], ["Humedad", `${p.hum} %`], ["Viento", `${Math.round(p.viento)} km/h`], ["Prob. lluvia", `${p.prob[ya]} %`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
+  const l = proximaLluvia(p), v = p.ventanas.find((q) => q.fin > ya), falta = v ? p.horas.slice(Math.max(ya, v.ini), v.fin).reduce((a, b) => a + b, 0) : 0;
+  $("fraseHoy").textContent = l ? `Lluvia prevista: ${l.charAt(0).toLowerCase() + l.slice(1)}, ${falta < 1 ? "menos de 1" : Math.round(falta)} mm` : "Sin lluvia prevista";
+  const mx = Math.max(3, ...p.horas.slice(ya, ya + 24));
   let c = "";
-  for (let h = ya; h < Math.min(ya + 16, p.horas.length); h++)
-    c += `<div class="hora"><small>${h === ya ? "Ahora" : (h % 24) + ":00"}</small><i>${dibujo(p.horas[h], p.prob[h], p.nubes[h], h % 24)}</i><b>${p.temps[h]}°</b><em>${p.horas[h] >= 0.1 ? p.horas[h] + " mm" : ""}</em></div>`;
+  for (let h = ya; h < Math.min(ya + 24, p.horas.length); h++) {
+    const m = p.horas[h];
+    c += `<div class="hora"><span>${h === ya ? "Ahora" : dosCifras(h)}</span>${icono(cual(m, p.prob[h], p.nubes[h], h % 24))}<b>${p.temps[h]}°</b><div class="col"><i style="height:${(m / mx) * 100}%"></i></div><span class="mm">${m >= 0.1 ? m.toLocaleString("es-EC") : ""}</span><span class="pr">${p.prob[h]}%</span></div>`;
+  }
   $("horas").innerHTML = c;
-  const nombre = (f, i) => (i === 0 ? "Hoy" : i === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (q) => q.toUpperCase()));
   $("dias").innerHTML = p.dias.map((d, i) => {
-    const v = p.ventanas.filter((x) => x.ini >= i * 24 && x.ini < i * 24 + 24 && x.fin > ya);
-    return `<div class="dia"><i>${d.med >= 15 ? "⛈️" : d.med >= 1 ? "🌧️" : "⛅"}</i><div><b>${nombre(d.fecha, i)}: ${cuanto(d.med).toLowerCase()}</b><span>${d.med >= 1 && v.length ? v.map(tramo).join(" y ").replace(/^./, (q) => q.toUpperCase()) : ""}</span></div><div class="mm">${Math.round(d.med)} mm<span>de ${Math.round(d.min)} a ${Math.round(d.max)}</span></div></div>`;
+    const w = p.ventanas.filter((x) => x.ini >= i * 24 && x.ini < i * 24 + 24 && x.fin > ya), nu = p.nubes.slice(i * 24 + 7, i * 24 + 18).reduce((a, b) => a + b, 0) / 11;
+    const q = d.med >= 15 ? "tormenta" : d.med >= 2 ? "lluvia" : d.med >= 0.5 ? "llovizna" : nu >= 70 ? "nube" : nu >= 25 ? "solnube" : "sol";
+    const n = i === 0 ? "Hoy" : i === 1 ? "Mañana" : new Date(d.fecha + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase());
+    return `<div class="dia"><b>${n}</b>${icono(q)}<div><span class="ll">${d.med < 0.5 ? "Sin lluvia" : `${d.med < 10 ? d.med.toLocaleString("es-EC") : Math.round(d.med)} mm`} · ${d.prob}%</span><small>${d.med >= 0.5 && w.length ? w.map(tramo).join(", ") : ""}</small></div><div class="te"><span>${d.tmin}°</span>${d.tmax}°</div></div>`;
   }).join("");
 }
 
 function elegir(k) {
   lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
   pintarCiudades(); pintarPanel();
-  if (vista === "ciudad") { irACiudad(); if (listoEstilo) { ponerEdificios(); girar(); } }
-  else { parar(); prepararMapa(); pintarMarcas(); }
+  if (!listo) return;
+  if (vista === "volumen") { ponerMaqueta(); camara3D(true); }
+  pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
 
 async function actualizar() {
   try {
     const n = await (await fetch("/api/estado")).json();
-    if (n && n.imagen !== estado?.imagen) { parar(); estado = n; prepararMapa(); }
+    if (n && n.flujos && n.imagen !== estado?.imagen) { parar(); estado = n; if (listo) prepararMapa(); else cielo.poner(n); }
     pintarPanel();
     const t = estado?.lugares?.[lugar]?.tipo ?? null;
     if (tipoAntes === "nada" && t && t !== "nada") avisoDentro(estado.lugares[lugar]);
     tipoAntes = t;
-  } catch { if (!estado) { $("titular").textContent = "Sin conexión"; $("detalle").textContent = "Revisa tu internet; lo intento otra vez en un minuto."; } }
+  } catch (e) { if (!estado) { $("titular").textContent = "Sin conexión"; $("detalle").textContent = "Se reintentará en un minuto."; } else console.error(e); }
 }
+
+/* ---------- informe en video ---------- */
+const guion = (u) => new Promise((ok, mal) => { const s = document.createElement("script"); s.src = u; s.onload = ok; s.onerror = () => mal(new Error("sin conexión")); document.head.append(s); });
+$("btnInforme").onclick = () => {
+  if (!estado) return;
+  parar();
+  const paso = 10 * MIN, fin = cielo.ultimo + 60 * MIN, ops = [];
+  for (let t = fin; t >= cielo.inicio; t -= paso) ops.unshift(t);
+  const op = (sel) => ops.map((t) => `<option value="${t}"${t === sel ? " selected" : ""}>${hhmm(t)}${t > cielo.ultimo ? " (proyección)" : ""}</option>`).join("");
+  hoja(`<h2 id="hojaTitulo">Informe en video</h2><p>${LUGARES[lugar][0]}. Satélite y datos de la tormenta, listo para WhatsApp.</p>
+    <div class="rango"><label>Desde<select id="vDesde">${op(ops.find((t) => t >= cielo.ultimo - 60 * MIN) ?? ops[0])}</select></label><label>Hasta<select id="vHasta">${op(fin)}</select></label></div>
+    <div id="vZona"><button class="principal" id="vCrear">Crear video</button><button class="segundo" id="vNo">Cancelar</button></div><p class="resultado" id="vTxt" aria-live="polite"></p>`);
+  let vivo = true;
+  const salir = () => { vivo = false; cerrar(); };
+  $("vNo").onclick = salir;
+  $("vCrear").onclick = async () => {
+    const desde = +$("vDesde").value, hasta = +$("vHasta").value;
+    if (hasta - desde < paso) { $("vTxt").textContent = "La hora final debe ser posterior a la inicial."; return; }
+    $("vTxt").textContent = "";
+    $("vDesde").disabled = $("vHasta").disabled = true;
+    $("vZona").innerHTML = '<progress id="vBarra" max="1" value="0"></progress><button class="segundo" id="vNo">Cancelar</button>';
+    $("vNo").onclick = salir;
+    try {
+      if (!window.Mp4Muxer) await guion("/mp4/mp4-muxer.js");
+      if (!window.crearInforme) await guion("/video.js");
+      const datos = resumen(lugar), pr = estado.pronostico?.[lugar];
+      if (pr?.temp != null) datos.filas.splice(5, datos.filas.length, ["Temperatura", `${Math.round(pr.temp)} °C, sensación ${Math.round(pr.sens)}`]);
+      const f = await crearInforme({ cielo, estado, lugar, lugares: LUGARES, mias, limites: await limites, desde, hasta, datos, avance: (v) => $("vBarra") && ($("vBarra").value = v), cancelado: () => !vivo || $("velo").hidden });
+      if (!f || !vivo) return;
+      const url = URL.createObjectURL(f), texto = `${datos.titulo}. ${estado.lugares[lugar].texto} ${location.origin}`;
+      const puede = navigator.canShare?.({ files: [f] });
+      $("vZona").innerHTML = `<video src="${url}" controls playsinline muted autoplay loop></video>${puede ? '<button class="principal" id="vEnviar">Compartir por WhatsApp</button>' : ""}<a class="${puede ? "segundo" : "principal"}" id="vGuardar" href="${url}" download="${f.name}" style="display:grid;place-items:center;text-decoration:none">Guardar video</a>`;
+      if (puede) $("vEnviar").onclick = () => navigator.share({ files: [f], text: texto }).catch((e) => { if (e.name !== "AbortError") $("vTxt").textContent = "No se pudo compartir. Guarda el video y envíalo desde WhatsApp."; });
+    } catch (e) { console.error(e); if ($("vTxt")) $("vTxt").textContent = "No se pudo crear: " + e.message; }
+  };
+};
 
 /* ---------- sonido suave (con la app abierta) ---------- */
 let audio = null;
@@ -381,7 +450,7 @@ function cuidarFichas() {
 }
 
 function hojaCiudades() {
-  hoja(`<h2 id="hojaTitulo">Mis ciudades</h2><p>Elige hasta ${MAX_CIUDADES}. Los avisos llegan para todas ellas.</p><h3>Toca para elegir</h3>${fichas()}<button class="principal" id="hOk">Guardar</button>`);
+  hoja(`<h2 id="hojaTitulo">Mis ciudades</h2><p>Elige hasta ${MAX_CIUDADES}. Los avisos llegan para todas ellas.</p><h3>Ciudades</h3>${fichas()}<button class="principal" id="hOk">Guardar</button>`);
   const aplicar = cuidarFichas();
   $("hOk").onclick = () => { aplicar(); cerrar(); if (activos()) suscribir().catch(() => {}); };
 }
@@ -398,13 +467,14 @@ function hojaInstalarIOS() {
 
 function hojaActivar() {
   const activo = activos();
-  hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "¿Te aviso cuando venga una tormenta?"}</h2>
-    <p>${activo ? "Están activados en este celular." : "Te llega aunque tengas la app cerrada."}</p>
-    <h3>¿De qué ciudades? (hasta ${MAX_CIUDADES})</h3>${fichas()}
+  hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "Recibir avisos de tormenta"}</h2>
+    <p>${activo ? "Activados en este dispositivo." : "La notificación llega aunque la app esté cerrada."}</p>
+    <h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}
     <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>
     <button class="principal" id="hSi">${activo ? "Guardar" : "Activar avisos"}</button>
     ${activo ? '<button class="segundo" id="hProbar">Enviarme un aviso de prueba</button><button class="segundo" id="hSonido">Escuchar el sonido</button><button class="segundo" id="hBaja">Desactivar avisos</button>' : '<button class="segundo" id="hNo">Ahora no</button>'}
+    <p class="fino">Estimación automática por satélite. No reemplaza los avisos del INAMHI.</p>
     <p class="resultado" id="hTxt" aria-live="polite"></p>`);
   const aplicar = cuidarFichas(), decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
   $("hSi").onclick = async () => {
@@ -478,8 +548,8 @@ if ("serviceWorker" in navigator) {
     if (LUGARES[e.data.abrir]) elegir(e.data.abrir);
   });
 }
-pintarCiudades(); marcarPunto(); actualizar();
+pintarCiudades(); marcarPunto(); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "2") suscribir().catch(() => {}); // pasa a varias ciudades a quien ya tenia avisos
 setInterval(actualizar, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) actualizar(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) actualizar(); else parar(); });
 setTimeout(() => pedirAvisos(false), 1500);

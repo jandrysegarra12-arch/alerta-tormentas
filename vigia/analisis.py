@@ -73,6 +73,31 @@ def movimiento(imagenes, caja):
     return float(np.median(v[:, 0])), float(np.median(v[:, 1])), float(v[:, 2].mean())
 
 
+N_FLUJO = 16  # la zona se divide en 16 x 16 para dibujar un movimiento continuo
+
+
+def flujo(imagenes):
+    """Campo de movimiento de las nubes en la zona: dos matrices N x N (km/h este, km/h norte)."""
+    t1, ult = imagenes[-1]
+    pares = [(h, im) for h, im in imagenes[:-1] if 0.3 <= (t1 - h).total_seconds() / 3600 <= 0.6]
+    ve, vn, w = (np.zeros((N_FLUJO, N_FLUJO)) for _ in range(3))
+    if not pares:
+        return ve, vn
+    t0, ant = pares[0]
+    dt = (t1 - t0).total_seconds() / 3600
+    b = int(np.ceil(70 * dt / KM_PX))
+    for i in range(N_FLUJO):
+        for j in range(N_FLUJO):
+            f, c = int((i + 0.5) * ALTO / N_FLUJO), int((j + 0.5) * ANCHO / N_FLUJO)
+            dx, dy, r = _desplazamiento(ult, ant, (max(0, f - 32), min(ALTO, f + 32), max(0, c - 32), min(ANCHO, c + 32)), b)
+            ve[i, j], vn[i, j], w[i, j] = dx * KM_PX / dt, -dy * KM_PX / dt, max(0.0, r - 0.4) ** 2
+    # se quitan los saltos aislados y se suaviza dando mas peso a lo confiable
+    raro = np.hypot(ve - ndi.median_filter(ve, 3), vn - ndi.median_filter(vn, 3)) > 25
+    w[raro] = 0
+    s = ndi.gaussian_filter(w, 1.1) + 1e-6
+    return ndi.gaussian_filter(ve * w, 1.1) / s, ndi.gaussian_filter(vn * w, 1.1) / s
+
+
 def mm_hora(t_c):
     """Auto-Estimator de NOAA (Vicente et al., 1998): intensidad orientativa segun el tope."""
     t = np.asarray(t_c, dtype=float) + 273.15
@@ -201,6 +226,10 @@ def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
         c0, f0 = a_pixel(lat, lon)
         fm, cm = np.nonzero(s["m"])
         j = np.argmin((fm - f0) ** 2 + (cm - c0) ** 2)
+        r.update(vel=round(float(np.hypot(s["ve"], s["vn"]))) if s["conf"] >= 0.5 else None,
+                 rumbo=rumbo(s["ve"], s["vn"]) if np.hypot(s["ve"], s["vn"]) >= 5 else None,
+                 tend=None if not s["crece"] else 1 if s["crece"] > 1.2 else -1 if s["crece"] < 0.8 else 0,
+                 mmh=round(float(mm_hora(np.percentile(t[s["m"]], 40))), 1) if eta else 0.0)
         r.update(tormenta=k, dist=round(d), eta=eta,
                  donde=rumbo(cm[j] - c0, f0 - fm[j]) if d > RADIO else None)
         if eta is not None:

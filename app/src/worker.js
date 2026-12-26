@@ -53,19 +53,19 @@ const lista = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " 
 export function componer(claves, lugares, minimo) {
   const todos = claves.map((k) => lugares[k]).filter(Boolean);
   const con = todos.filter((l) => l.tipo !== "nada" && l.nivel >= minimo);
-  if (!con.length) return { titulo: `✅ Sin tormenta en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Te aviso si se acerca una.", nivel: 0 };
-  const nivel = Math.max(...con.map((l) => l.nivel)), i = nivel >= 3 ? "⛈️" : "🌧️";
-  if (con.length === 1) return { titulo: `${i} ${con[0].titulo}`, texto: con[0].texto, nivel };
+  if (!con.length) return { titulo: `Sin tormenta en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Recibirás un aviso si se acerca una.", nivel: 0 };
+  const nivel = Math.max(...con.map((l) => l.nivel));
+  if (con.length === 1) return { titulo: con[0].titulo, texto: con[0].texto, nivel };
   const aqui = con.filter((l) => l.tipo === "aqui").map((l) => l.nombre), viene = con.filter((l) => l.tipo === "viene").map((l) => l.nombre);
   const titulo = !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
   const iguales = con.every((l) => l.texto === con[0].texto);
-  return { titulo: `${i} ${titulo}`, texto: iguales ? con[0].texto : con.map((l) => `${l.nombre}: ${l.texto}`).join("\n"), nivel };
+  return { titulo, texto: iguales ? con[0].texto : con.map((l) => `${l.nombre}: ${l.texto}`).join("\n"), nivel };
 }
 
 function componerResumen(claves, resumen) {
   const r = claves.map((k) => resumen[k]).filter(Boolean);
-  if (r.length < 2) return r[0] && { titulo: `☁️ ${r[0].titulo}`, texto: r[0].texto, nivel: 0 };
-  return { titulo: "☁️ La lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
+  if (r.length < 2) return r[0] && { titulo: r[0].titulo, texto: r[0].texto, nivel: 0 };
+  return { titulo: "Pronóstico de lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
 }
 const ciudades = (s) => (Array.isArray(s.lugares) ? s.lugares : [s.lugar]);
 
@@ -97,7 +97,7 @@ function endpointValido(e) {
 async function avisoActual(env) {
   const e = await env.DATOS.get("estado", "json");
   const viejo = !e || Date.now() - Date.parse(e.hora) > 45 * 60000;
-  return (s) => (viejo ? { titulo: "✅ Avisos activados", texto: "Te aviso cuando se acerque una tormenta.", nivel: 0 } : componer(ciudades(s), e.lugares, 2));
+  return (s) => (viejo ? { titulo: "Avisos activados", texto: "Recibirás un aviso cuando se acerque una tormenta.", nivel: 0 } : componer(ciudades(s), e.lugares, 2));
 }
 
 async function cuerpoJson(req, max = 4000) {
@@ -144,7 +144,7 @@ async function rutas(req, env) {
     if (req.method !== "POST") return json({ error: "metodo" }, 405);
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
-      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 14400 });
+      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 28800 });
       await env.DATOS.put("estado", JSON.stringify(d.estado));
       return json({ ok: true });
     }
