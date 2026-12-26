@@ -21,7 +21,7 @@ let mias = (leer("lugares") || leer("lugar") || "santa-rosa").split(",").filter(
 if (!mias.length) mias = ["santa-rosa"];
 const pedido = new URLSearchParams(location.search).get("lugar");
 let lugar = LUGARES[pedido] ? pedido : mias.includes(leer("lugar")) ? leer("lugar") : mias[0];
-let estado = null, tipoAntes = null, instalador = null, vista = "satelite";
+let estado = null, tipoAntes = null, instalador = null;
 const cielo = new Cielo();
 
 /* ---------- mapa ---------- */
@@ -31,15 +31,15 @@ const esquinas = ([o, s, e, n]) => [[o, n], [e, n], [e, s], [o, s]];
 const VACIO = { type: "FeatureCollection", features: [] };
 const limites = fetch("/base.json").then((r) => r.json());
 const mapa = new maplibregl.Map({
-  container: "mapa", bounds: ECUADOR, fitBoundsOptions: { padding: HOLGURA }, minZoom: 4.6, maxZoom: 13, maxPitch: 75,
-  pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: true, fadeDuration: 0,
+  container: "mapa", bounds: ECUADOR, fitBoundsOptions: { padding: HOLGURA }, minZoom: 4.6, maxZoom: 13, maxPitch: 0,
+  pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
   style: {
     version: 8,
     sources: {
       fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(LIMITES.fondo) },
       eloro: { type: "image", url: "/fondo-eloro.webp", coordinates: esquinas(LIMITES.eloro) },
-      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo · Edificios: Microsoft (ODbL)" },
-      edificios: { type: "geojson", data: VACIO, tolerance: 0.05 }, rayos: { type: "geojson", data: VACIO },
+      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo" },
+      rayos: { type: "geojson", data: VACIO },
     },
     layers: [
       { id: "mar", type: "background", paint: { "background-color": "#0f2c52" } },
@@ -49,8 +49,6 @@ const mapa = new maplibregl.Map({
       { id: "provincias", type: "line", source: "limites", filter: ["==", ["get", "p"], "ECU"], paint: { "line-color": "#0a121a", "line-width": 0.8, "line-opacity": 0.5 } },
       { id: "pais0", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#0a121a", "line-width": 3, "line-opacity": 0.5 } },
       { id: "pais", type: "line", source: "limites", filter: ["==", ["get", "p"], "PAIS"], paint: { "line-color": "#fff", "line-width": 1.4 } },
-      // maqueta de toda la ciudad, ampliada para que se vea debajo de la tormenta
-      { id: "edificios", type: "fill-extrusion", source: "edificios", layout: { visibility: "none" }, paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 1 } },
     ],
   },
 });
@@ -69,9 +67,9 @@ function ponerTiempo(t, deBarra) {
   if ($("tipoImg").textContent !== tipo) $("tipoImg").textContent = tipo;
   const enVivo = Math.abs(ahoraT - cielo.ultimo) < 6 * MIN;
   if (enVivo !== ponerTiempo.vivo && listo) { ponerTiempo.vivo = enVivo; verRayos(enVivo); }
-  if (vista === "volumen") nubeSucia = true; else mapa.triggerRepaint();
+  mapa.triggerRepaint();
 }
-const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v && vista === "satelite" ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
+const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
 function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); }
 function avanzar(ahora) {
@@ -79,7 +77,7 @@ function avanzar(ahora) {
   const dt = Math.min(ahora - marcaReloj, 60); marcaReloj = ahora;
   let t = ahoraT + dt * 13 * 60; // 13 minutos reales por segundo
   if (ahoraT >= t1) { avanzar.pausa = (avanzar.pausa || 0) + dt; t = avanzar.pausa > 900 ? ((avanzar.pausa = 0), t0) : t1; }
-  ponerTiempo(t); if (vista === "satelite") medir(dt);
+  ponerTiempo(t); medir(dt);
   requestAnimationFrame(avanzar);
 }
 $("barra").oninput = (e) => { parar(); cielo.cargar(t0, t1).catch(() => {}); ponerTiempo(t0 + e.target.value * MIN, true); };
@@ -94,85 +92,32 @@ $("play").onclick = async () => {
   marcaReloj = performance.now(); requestAnimationFrame(avanzar);
 };
 // si el celular no alcanza a dibujar fluido, se baja el detalle solo
-let capas3D = innerWidth < 900 ? 22 : 34, escala3D = innerWidth < 900 ? 0.65 : 1, lentos = 0, lentosMapa = 0;
+let lentos = 0;
 function medir(dt) {
   if (dt > 250) return; // la app estuvo en pausa
-  if (vista === "volumen" && mapa.isMoving()) { if (dt > 34) lentosMapa++; return; }
   lentos = dt > 34 ? lentos + 1 : Math.max(0, lentos - 0.5);
   if (lentos < 10) return;
   lentos = 0;
-  if (vista === "satelite") bajarMapa();
-  else if (escala3D > 0.45) escala3D = Math.max(0.45, escala3D * 0.75);
-  else if (capas3D > 12) capas3D -= 7;
+  if (mapa.getPixelRatio() > 1) mapa.setPixelRatio(Math.max(1, mapa.getPixelRatio() - 0.5));
 }
-const bajarMapa = () => { if (mapa.getPixelRatio() > 1) mapa.setPixelRatio(Math.max(1, mapa.getPixelRatio() - 0.5)); };
-mapa.on("moveend", () => { if (lentosMapa > 8) bajarMapa(); lentosMapa = 0; });
 
 /* ---------- capas de nubes ---------- */
 const merc = (lo, la) => maplibregl.MercatorCoordinate.fromLngLat([lo, la]);
 function cajaZona() { const [s, o, n, e] = cielo.zona, a = merc(o, n), b = merc(e, s); return [a.x, a.y, b.x, b.y]; }
-let pintor = null, destello = { x: 0, y: 0, f: 0, sig: 0 };
+let pintor = null;
 const matriz = (a) => a?.defaultProjectionData?.mainMatrix || a;
 const capaPlana = { id: "nubes", type: "custom", renderingMode: "2d",
   onAdd: (_, gl) => { pintor = new Pintor(gl, cielo); },
-  render: (gl, a) => { if (vista === "satelite" && estado) pintor.plano(matriz(a), cajaZona(), ahoraT); } };
-/* La nube 3D va en un lienzo propio, encima del mapa y con menos resolucion: al animarla no se vuelven a dibujar
-   ni el mapa ni los edificios. Esta capa solo entrega la camara y, si se mueve, dibuja la nube en el mismo cuadro. */
-let camara = null, nubeSucia = false, pintor3D = null, ultima3D = 0, girando = false, antes3D = 0;
-const lienzo3D = document.createElement("canvas"), OP3D = { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false };
-lienzo3D.id = "nube3D";
-mapa.getCanvas().after(lienzo3D);
-lienzo3D.addEventListener("webglcontextlost", (e) => { e.preventDefault(); pintor3D = null; });
-lienzo3D.addEventListener("webglcontextrestored", () => { nubeSucia = true; });
-const capaVolumen = { id: "volumen", type: "custom", renderingMode: "2d",
-  render: (_, a) => { if (vista === "volumen") { camara = Array.from(matriz(a)); dibujar3D(performance.now()); } } };
-function dibujar3D(ya) {
-  if (!estado || !camara) return;
-  const gl = lienzo3D.getContext("webgl2", OP3D) || lienzo3D.getContext("webgl", OP3D);
-  if (!gl || gl.isContextLost()) return;
-  pintor3D ||= new Pintor(gl, cielo);
-  const w = Math.round(lienzo3D.clientWidth * escala3D), h = Math.round(lienzo3D.clientHeight * escala3D);
-  if (lienzo3D.width !== w || lienzo3D.height !== h) { lienzo3D.width = w; lienzo3D.height = h; }
-  const c = cajaZona(), [, la, lo] = LUGARES[lugar], m = merc(lo, la), b = (mapa.getBearing() * Math.PI) / 180;
-  const cam = mapa.transform.getCameraLngLat();
-  relampago(ya);
-  pintor3D.tresD(camara, c, ahoraT, { ancho: w, alto: h, centro: [(m.x - c[0]) / (c[2] - c[0]), (m.y - c[1]) / (c[3] - c[1])], haciaCamara: [-Math.sin(b), Math.cos(b)], camara: [(cam.lng - lo) * 111.2, (la - cam.lat) * 110.8, mapa.transform.getCameraAltitude() / 1000],
-    tiempo: andando || !QUIETO ? (ya / 1000) % 36000 : 0, capas: capas3D, escalaZ: 0.55 / (40075 * Math.cos((la * Math.PI) / 180)), rayo: [destello.x, destello.y, destello.f] });
-  nubeSucia = false; ultima3D = ya;
-}
-// en reposo basta con 30 cuadros por segundo; al reproducir, todos los que de la pantalla
-function girar(ya) {
-  if (vista !== "volumen") { girando = false; return; }
-  requestAnimationFrame(girar);
-  const dt = ya - antes3D; antes3D = ya;
-  if (document.hidden || !$("velo").hidden) return;
-  medir(dt);
-  if (mapa.isMoving()) return; // lo dibuja el mapa
-  if (nubeSucia || (!QUIETO && ya - ultima3D > 30)) dibujar3D(ya);
-}
-// los relampagos aparecen donde el satelite registro rayos de verdad
-function relampago(ya) {
-  const [s, o, n, e] = cielo.zona, [, la0, lo0] = LUGARES[lugar];
-  if (ya > destello.sig) {
-    const l = QUIETO || Math.abs(ahoraT - cielo.ultimo) > 15 * MIN ? [] : estado.rayos.filter(([, la, lo]) => Math.hypot(la - la0, lo - lo0) < 0.65);
-    destello.sig = ya + 900 + Math.random() * 60000 / (l.length + 8);
-    if (l.length) { const r = l[(Math.random() * l.length) | 0], a = merc(o, n), b = merc(e, s), m = merc(r[2], r[1]); destello.x = (m.x - a.x) / (b.x - a.x); destello.y = (m.y - a.y) / (b.y - a.y); destello.ini = ya; }
-  }
-  const d = ya - (destello.ini || -1e9);
-  destello.f = d < 420 ? 1.5 * Math.exp(-d / 110) * (d > 90 && d < 140 ? 0.25 : 1) : 0;
-}
+  render: (gl, a) => { if (estado) pintor.plano(matriz(a), cajaZona(), ahoraT); } };
 mapa.on("load", () => {
   mapa.addLayer(capaPlana, "provincias");
   // cada rayo es un destello: blanco si acaba de caer, ambar y mas tenue segun pasan los minutos
   const edad = (...v) => ["interpolate", ["linear"], ["get", "m"], ...v], tam = (a, b) => ["interpolate", ["linear"], ["zoom"], 5, a, 9, b];
   mapa.addLayer({ id: "rayosHalo", type: "circle", source: "rayos", paint: { "circle-radius": tam(5, 15), "circle-blur": 1, "circle-color": edad(0, "#fff3b0", 6, "#ffc53d", 12, "#ff8a2b"), "circle-opacity": edad(0, 0.75, 12, 0.22) } });
   mapa.addLayer({ id: "rayos", type: "circle", source: "rayos", paint: { "circle-radius": tam(1.1, 2.6), "circle-color": edad(0, "#ffffff", 6, "#ffe27a", 12, "#ffb45c"), "circle-opacity": edad(0, 1, 12, 0.55) } });
-  mapa.addLayer(capaVolumen);
-  mapa.setLight({ anchor: "map", position: [1.4, 315, 42], color: "#fff", intensity: 0.42 });
   listo = true;
   document.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   prepararMapa();
-  if (vistaPedida) cambiarVista(vistaPedida);
 });
 
 /* ---------- marcas ---------- */
@@ -189,14 +134,6 @@ function marca(html, la, lo, ancla, mover = [0, 0], alTocar) {
 }
 function pintarMarcas() {
   marcas.forEach((m) => m.remove()); marcas = [];
-  if (vista === "volumen") {
-    for (const k of enMaqueta()) {
-      const e = estado?.lugares?.[k], f = e && e.tipo !== "nada";
-      const txt = !e ? "" : e.tipo === "aqui" ? "Tormenta en curso" : e.tipo === "viene" ? `Llegada ${hhmm(Date.parse(estado.hora) + e.eta * MIN)}` : condicion(k);
-      marca(`<div class="asta${f ? " aviso" : ""}"><div>${LUGARES[k][0]}<small>${txt}</small></div></div>`, LUGARES[k][1], LUGARES[k][2], "bottom", [0, -6]);
-    }
-    return;
-  }
   const cerca = mapa.getZoom() >= 7.6;
   for (const [n, la, lo] of REFERENCIA) marca(`<div class="ciudadM">${n}</div>`, la, lo, "left", [-4, 0]);
   for (const [k, [n, la, lo]] of Object.entries(LUGARES)) {
@@ -222,57 +159,8 @@ function prepararMapa() {
   cielo.cargar(cielo.ultimo, cielo.ultimo).then(() => ponerTiempo(cielo.ultimo)).catch(() => {});
 }
 
-/* ---------- vista 3D ---------- */
-const RADIO3D = 6600, km = (a, b) => Math.hypot((a[1] - b[1]) * 110.6, (a[2] - b[2]) * 111);
-function enMaqueta() {
-  const l = [lugar];
-  for (const k of mias) if (!l.includes(k) && l.every((q) => km(LUGARES[k], LUGARES[q]) > 10.5)) l.push(k);
-  return l;
-}
-let maquetaDe = "";
-async function ponerMaqueta() {
-  const l = enMaqueta(), id = l.join();
-  if (id === maquetaDe) return;
-  maquetaDe = id;
-  const claros = ["#fffaf0", "#f6eddd", "#e9dfcc", "#fff3df", "#e2dacb", "#f7e6cb"], grises = ["#c9c8c4", "#bdbcb8", "#b1b1ae", "#c4c2bc", "#a9a9a6", "#bfbbb2"], f = [];
-  await Promise.all(l.map(async (k) => {
-    const d = await (await fetch(`/edificios/${k}.json`)).json(), [lo, la] = d.c, tono = k === lugar ? claros : grises, AMPLIA = RADIO3D / d.r;
-    for (const e of d.e) {
-      const r = [];
-      for (let i = 2; i < e.length; i += 2) r.push([lo + (e[i] * AMPLIA) / 1e6, la + (e[i + 1] * AMPLIA) / 1e6]);
-      r.push(r[0]);
-      f.push({ type: "Feature", properties: { h: e[0] * 11, c: tono[e[1]] }, geometry: { type: "Polygon", coordinates: [r] } });
-    }
-  })).catch(() => { maquetaDe = ""; });
-  if (maquetaDe === id) mapa.getSource("edificios").setData({ type: "FeatureCollection", features: f });
-}
-function camara3D(animar) {
-  const [, la, lo] = LUGARES[lugar], e = estado?.lugares?.[lugar], s = e && estado.tormentas[e.tormenta];
-  // se mira hacia la tormenta
-  const rumbo = s ? (Math.atan2(s.lon - lo, s.lat - la) * 180) / Math.PI : 0;
-  mapa.flyTo({ center: [lo, la], zoom: innerWidth < 900 ? 10.9 : 11.3, pitch: 63, bearing: rumbo, padding: { top: 120, bottom: 0, left: 0, right: 0 }, duration: animar && !QUIETO ? 1800 : 0, essential: true });
-}
-let vistaPedida = null;
-function cambiarVista(v) {
-  if (!listo) { vistaPedida = v; return; } // el mapa aun carga: se cambia apenas este listo
-  if (v === vista) return;
-  vista = v; document.body.dataset.vista = v;
-  document.querySelectorAll(".vistas button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.vista === v));
-  const tres = v === "volumen";
-  mapa.setLayoutProperty("edificios", "visibility", tres ? "visible" : "none");
-  for (const c of ["provincias"]) mapa.setLayoutProperty(c, "visibility", tres ? "none" : "visible");
-  if (tres && !girando) { girando = true; antes3D = performance.now(); requestAnimationFrame(girar); }
-  if (tres) { mapa.dragRotate.enable(); mapa.touchZoomRotate.enableRotation(); mapa.touchPitch.enable(); ponerMaqueta().then(() => vista === "volumen" && camara3D(true)); }
-  else {
-    mapa.dragRotate.disable(); mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
-    mapa.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    mapa.fitBounds(ECUADOR, { padding: HOLGURA, pitch: 0, bearing: 0, duration: QUIETO ? 0 : 1200, essential: true });
-  }
-  pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
-}
-document.querySelectorAll(".vistas button").forEach((b) => (b.onclick = () => cambiarVista(b.dataset.vista)));
 let zoomCerca = false;
-mapa.on("zoomend", () => { const c = mapa.getZoom() >= 7.6; if (c !== zoomCerca) { zoomCerca = c; if (vista === "satelite") { pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT); } } });
+mapa.on("zoomend", () => { const c = mapa.getZoom() >= 7.6; if (c !== zoomCerca) { zoomCerca = c; pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT); } });
 
 /* ---------- iconos del tiempo ---------- */
 const NUBE = "M9 23a5.5 5.5 0 0 1-.6-10.97A7.5 7.5 0 0 1 22.7 11 6 6 0 0 1 23 23Z";
@@ -306,14 +194,6 @@ function proximaLluvia(p) {
     return `Desde ahora hasta las ${fin % 24 === 0 ? "24:00" : dosCifras(fin)}${fin > 24 ? " de mañana" : ""}`;
   }
   return `${dia}${tramo(x)}`.replace(/^./, (c) => c.toUpperCase());
-}
-
-// clima actual para la etiqueta de la vista 3D
-function condicion(k) {
-  const p = estado?.pronostico?.[k];
-  if (!(p?.temps?.length >= 168)) return "Sin tormenta";
-  const h = horaPron(p);
-  return `${Math.round(p.temp)} °C · ${NOMBRE[cual(p.horas[h], p.prob[h], p.nubes[h], h % 24)]}`;
 }
 
 // los mismos datos sirven para el panel y para el informe en video
@@ -417,7 +297,6 @@ function elegir(k) {
   lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
   pintarCiudades(); pintarPanel();
   if (!listo) return;
-  if (vista === "volumen") ponerMaqueta().then(() => vista === "volumen" && camara3D(true));
   pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(ahoraT);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");

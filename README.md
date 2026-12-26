@@ -38,6 +38,5 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 ## Datos y créditos
 GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth ·
 [Sentinel-2 cloudless 2016](https://s2maps.eu) de EOX IT Services GmbH (contiene datos Copernicus Sentinel modificados, CC BY 4.0) ·
-contornos de edificios de Microsoft (ODbL) · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
-En "Vista 3D" la nube sale de la temperatura medida por el satélite; la altura vertical está exagerada y la ciudad es una maqueta ampliada.
+MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.

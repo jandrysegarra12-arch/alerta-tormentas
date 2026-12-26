@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Alerta Tormentas El Oro</title>
-<meta name="description" content="Satélite, vista 3D, pronóstico por horas y avisos para El Oro.">
+<meta name="description" content="Satélite, pronóstico por horas y avisos para El Oro.">
 <meta name="theme-color" content="#0f1113">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="/estilo.css">
 </head>
-<body data-vista="satelite">
+<body>
 <div id="zonaMapa">
   <div id="mapa"></div>
   <header>
@@ -26,9 +26,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><i id="punto" hidden></i>
     </button>
   </header>
-  <div class="vistas" role="group" aria-label="Vista del mapa">
-    <button data-vista="satelite" aria-pressed="true">Satélite</button><button data-vista="volumen" aria-pressed="false">Vista 3D</button>
-  </div>
   <div id="control">
     <button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
     <div class="linea">
