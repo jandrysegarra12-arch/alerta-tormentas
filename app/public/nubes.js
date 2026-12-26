@@ -19,6 +19,19 @@ function tablaColor() {
   return d;
 }
 
+const TABLA = tablaColor();
+// la imagen se pasa a grises en el procesador: en varios Android la copia directa a la tarjeta grafica llega vacia
+let lienzoGris = null;
+function aGrises(im) {
+  lienzoGris ||= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const w = im.width, h = im.height, g = lienzoGris;
+  g.canvas.width = w; g.canvas.height = h; g.drawImage(im, 0, 0);
+  const o = g.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h);
+  for (let i = 0; i < d.length; i++) d[i] = o[i * 4];
+  im.close?.(); g.canvas.width = g.canvas.height = 1;
+  return { w, h, d };
+}
+
 /* ---------- imagenes compartidas entre el mapa y el video ---------- */
 class Cielo {
   constructor() { this.cuadros = []; this.pedidos = new Map(); }
@@ -51,7 +64,7 @@ class Cielo {
     return Promise.allSettled(l.map((c) => {
       if (c.imagen) return c;
       if (!this.pedidos.has(c.clave)) this.pedidos.set(c.clave, fetch(`/api/cuadro/${c.clave}.webp`).then((r) => { if (!r.ok) throw new Error("imagen no disponible"); return r.blob(); })
-        .then((b) => createImageBitmap(b, { premultiplyAlpha: "none", colorSpaceConversion: "none" })).then((im) => { c.imagen = im; return c; })
+        .then((b) => createImageBitmap(b, { premultiplyAlpha: "none", colorSpaceConversion: "none" })).then((im) => { c.imagen = aGrises(im); return c; })
         .catch((e) => { this.pedidos.delete(c.clave); throw e; }));
       return this.pedidos.get(c.clave);
     })).then((r) => { if (r.length && r.every((x) => x.status === "rejected")) throw r[0].reason; });
@@ -73,6 +86,7 @@ class Cielo {
 /* ---------- sombreadores ---------- */
 const COMUN = `
 precision highp float;
+precision highp sampler2D;
 uniform sampler2D uA, uB, uF, uL;
 uniform float uMezcla, uHa, uHb;
 uniform vec2 uKm;
@@ -102,7 +116,7 @@ void main() {
   // promedio de cuatro puntos: borra los cuadritos de la compresion. Los mismos puntos dan el relieve (luz del noroeste)
   const vec2 p = vec2(0.0016, 0.0);
   float no = temp(vUv - p.xx), se = temp(vUv + p.xx), ne = temp(vUv + vec2(p.x, -p.x)), so = temp(vUv + vec2(-p.x, p.x)), c0 = temp(vUv);
-  float borroso = (no + se + ne + so) * 0.25, t = mix(c0, borroso * 0.8 + c0 * 0.2, smoothstep(-35.0, -48.0, borroso));
+  float borroso = (no + se + ne + so) * 0.25, t = mix(c0, borroso * 0.8 + c0 * 0.2, 1.0 - smoothstep(-48.0, -35.0, borroso));
   float r = (no - se) * 1.35;
   vec4 c = color(t);
   c.rgb *= clamp(1.0 + r * 0.013, 0.80, 1.10);
@@ -117,7 +131,7 @@ class Pintor {
     this.vertices = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    this.color = this.textura(256, 1, tablaColor());
+    this.color = this.textura(256, 1, TABLA);
   }
 
   programa(v, f) {
@@ -134,15 +148,15 @@ class Pintor {
     return { p, u, pos: gl.getAttribLocation(p, "aPos") };
   }
 
-  textura(w, h, datos) {
+  textura(w, h, datos, gris) {
     const gl = this.gl, t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    if (datos instanceof ImageBitmap) {
+    if (gris) {
       const dos = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
-      gl.texImage2D(gl.TEXTURE_2D, 0, dos ? gl.R8 : gl.LUMINANCE, dos ? gl.RED : gl.LUMINANCE, gl.UNSIGNED_BYTE, datos);
+      gl.texImage2D(gl.TEXTURE_2D, 0, dos ? gl.R8 : gl.LUMINANCE, w, h, 0, dos ? gl.RED : gl.LUMINANCE, gl.UNSIGNED_BYTE, datos);
     } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, datos);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
@@ -155,7 +169,7 @@ class Pintor {
       // las que ya no estan en la lista se liberan
       const vivas = new Set(this.cielo.cuadros.map((x) => x.clave));
       for (const [k, v] of this.texturas) if (!vivas.has(k)) { this.gl.deleteTexture(v.im); this.gl.deleteTexture(v.fl); this.texturas.delete(k); }
-      t = { im: this.textura(0, 0, c.imagen), fl: this.textura(c.flujo.n, c.flujo.n, c.flujo.d) };
+      t = { im: this.textura(c.imagen.w, c.imagen.h, c.imagen.d, true), fl: this.textura(c.flujo.n, c.flujo.n, c.flujo.d) };
       this.texturas.set(c.clave, t);
     }
     return t;
@@ -189,5 +203,26 @@ class Pintor {
     const gl = this.gl, u = this.planas.u;
     gl.uniform4fv(u.uCaja, caja); gl.uniform4f(u.uUv, 0, 0, 1, 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}
+
+/* ---------- respaldo sin tarjeta grafica: colorea la imagen mas cercana en un lienzo ---------- */
+class PintorSimple {
+  constructor(cielo) { this.cielo = cielo; this.lienzo = document.createElement("canvas"); this.lienzo.width = this.lienzo.height = 617; this.g = this.lienzo.getContext("2d"); this.puesta = null; }
+  // devuelve true si hubo que redibujar
+  pintar(t) {
+    const q = this.cielo.en(t), c = q && (q.mezcla > 0.5 ? q.b : q.a);
+    if (!c || c.clave === this.puesta) return false;
+    const n = 617, { w, h, d } = c.imagen, im = this.g.createImageData(n, n), o = im.data;
+    for (let y = 0, i = 0; y < n; y++) {
+      const f = Math.min(h - 2, Math.floor((y * h) / n)) * w, by = Math.min(y, n - 1 - y) / (n * 0.07);
+      for (let x = 0; x < n; x++, i += 4) {
+        const p = f + Math.min(w - 2, Math.floor((x * w) / n)), k = ((d[p] + d[p + 1] + d[p + w] + d[p + w + 1]) >> 2) * 4;
+        o[i] = TABLA[k]; o[i + 1] = TABLA[k + 1]; o[i + 2] = TABLA[k + 2];
+        o[i + 3] = TABLA[k + 3] * Math.min(1, by, Math.min(x, n - 1 - x) / (n * 0.07));
+      }
+    }
+    this.g.putImageData(im, 0, 0); this.puesta = c.clave;
+    return true;
   }
 }

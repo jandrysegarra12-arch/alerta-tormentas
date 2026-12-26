@@ -200,8 +200,8 @@ async function visita(req, env) {
   // una misma red no puede inflar el conteo sin limite
   const u = await env.REPORTES.prepare("SELECT COUNT(*) n, MAX(quien = ?3) yo, MAX(CASE WHEN quien = ?3 THEN veces END) v FROM visitas WHERE dia = ?1 AND (ip = ?2 OR quien = ?3)").bind(dia, ip, d.id).first();
   if ((u.n >= 150 && !u.yo) || u.v >= 200) return json({ ok: true });
-  await env.REPORTES.prepare("INSERT INTO visitas (dia, quien, t, equipo, instalada, lugares, ip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (dia, quien) DO UPDATE SET veces = veces + ?8, t = excluded.t, instalada = excluded.instalada, lugares = excluded.lugares")
-    .bind(dia, d.id, ya, d.equipo, d.instalada ? 1 : 0, sigue, ip, d.cambio ? 0 : 1).run();
+  await env.REPORTES.prepare("INSERT INTO visitas (dia, quien, t, equipo, instalada, lugares, ip, nubes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9) ON CONFLICT (dia, quien) DO UPDATE SET veces = veces + ?8, t = excluded.t, instalada = excluded.instalada, lugares = excluded.lugares, nubes = COALESCE(excluded.nubes, nubes)")
+    .bind(dia, d.id, ya, d.equipo, d.instalada ? 1 : 0, sigue, ip, d.cambio ? 0 : 1, d.nubes ? String(d.nubes).slice(0, 150) : null).run();
   if (d.cambio || !sigue || d.equipo === "Computadora") return json({ ok: true });
   await sumar(env, [[`hora:${new Date((ya - 18000) * 1000).getUTCHours()}`, 1], ...(d.aviso ? [["aviso:abierto", 1]] : [])]);
   return json({ ok: true });
@@ -286,7 +286,11 @@ async function rutas(req, env) {
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
     if (r === "/api/panel") return panel(req, env);
-    if (r === "/api/mio") return json(await respondidas(env, new URL(req.url).searchParams.get("yo") || ""));
+    if (r === "/api/mio") {
+      const yo = new URL(req.url).searchParams.get("yo") || "", l = await respondidas(env, yo);
+      const p = await env.REPORTES.prepare("SELECT lugar, t FROM preguntas WHERE quien = ? AND t > ?").bind(yo, Math.floor(Date.now() / 1000) - 3600).first();
+      return json(p && (l[p.lugar] || 0) < p.t ? { ...l, _: p } : l);
+    }
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
     const c = r.match(/^\/api\/cuadro\/(\d{12})(?:p([1-6]))?\.webp$/);
     if (c) {
@@ -341,8 +345,10 @@ async function rutas(req, env) {
       // a quien ya respondio durante esta tormenta no se le vuelve a preguntar
       const ya = {};
       for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta") ya[x.id] = await respondidas(env, persona(x.id));
-      const preguntar = hacer.pregunta;
-      const res = await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message)));
+      const preguntar = hacer.pregunta, lugarDe = {};
+      const res = await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); if (p) lugarDe[x.id] = p.lugar; return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message)));
+      const hechas = d.lote.slice(0, 5).filter((x, i) => x.tipo === "pregunta" && res[i] === "ok");
+      if (hechas.length) await env.REPORTES.batch(hechas.map((x) => env.REPORTES.prepare("INSERT OR REPLACE INTO preguntas (quien, lugar, t) VALUES (?, ?, ?)").bind(persona(x.id), lugarDe[x.id], Math.floor(Date.now() / 1000)))).catch((e) => console.error(e));
       const cuenta = {};
       res.forEach((q, i) => { const c = q === "ok" ? "aviso:" + d.lote[i].tipo : q.startsWith("error") ? "aviso:error" : null; if (c) cuenta[c] = (cuenta[c] || 0) + 1; });
       if (Object.keys(cuenta).length) await sumar(env, Object.entries(cuenta)).catch((e) => console.error(e));

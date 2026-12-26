@@ -13,7 +13,7 @@ CREATE INDEX IF NOT EXISTS por_hora ON reportes (t);
 -- Uso de la app: un registro por dispositivo y dia, con un identificador al azar que no dice quien es.
 CREATE TABLE IF NOT EXISTS visitas (
   dia INTEGER NOT NULL, quien TEXT NOT NULL, t INTEGER NOT NULL, veces INTEGER NOT NULL DEFAULT 1,
-  equipo TEXT, instalada INTEGER, lugares TEXT, ip TEXT,
+  equipo TEXT, instalada INTEGER, lugares TEXT, ip TEXT, nubes TEXT, -- nubes: si el mapa se dibuja bien y con que tarjeta grafica
   PRIMARY KEY (dia, quien)
 ) WITHOUT ROWID;
 -- Calificacion y comentario: una por dispositivo, se puede cambiar.
@@ -24,3 +24,5 @@ CREATE TABLE IF NOT EXISTS opiniones (
 CREATE TABLE IF NOT EXISTS conteo (dia INTEGER NOT NULL, clave TEXT NOT NULL, n REAL NOT NULL, PRIMARY KEY (dia, clave)) WITHOUT ROWID;
 -- Lo que decidio la IA al revisar los reportes.
 CREATE TABLE IF NOT EXISTS decisiones (t INTEGER NOT NULL, lugar TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (t, lugar)) WITHOUT ROWID;
+-- Ultima pregunta "¿Está lloviendo?" enviada a cada dispositivo: si no la ha respondido, sale al abrir la app.
+CREATE TABLE IF NOT EXISTS preguntas (quien TEXT PRIMARY KEY, lugar TEXT NOT NULL, t INTEGER NOT NULL) WITHOUT ROWID;

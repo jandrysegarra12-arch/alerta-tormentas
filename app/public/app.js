@@ -78,7 +78,7 @@ function ponerTiempo(t, deBarra) {
   const enVivo = Math.abs(ahoraT - cielo.ultimo) < 6 * MIN;
   if (enVivo !== ponerTiempo.vivo && listo) { ponerTiempo.vivo = enVivo; verRayos(enVivo); }
   $("btnProy").hidden = andando || t1 <= cielo.ultimo || ahoraT < cielo.ultimo - 30000 || ahoraT >= t1 - 30000;
-  mapa.triggerRepaint();
+  if (simple) refrescarSimple(); else mapa.triggerRepaint();
 }
 const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
@@ -127,7 +127,50 @@ let pintor = null;
 const matriz = (a) => a?.defaultProjectionData?.mainMatrix || a;
 const capaPlana = { id: "nubes", type: "custom", renderingMode: "2d",
   onAdd: (_, gl) => { pintor = new Pintor(gl, cielo); },
-  render: (gl, a) => { if (estado) pintor.plano(matriz(a), cajaZona(), ahoraT); } };
+  render: (gl, a) => {
+    if (!estado || simple) return;
+    try {
+      const antes = revisado ? null : muestra(gl);
+      pintor.plano(matriz(a), cajaZona(), ahoraT);
+      if (antes) revisar(gl, antes);
+    } catch (e) { setTimeout(pasarASimple, 0, "error " + e.message); }
+  } };
+// la primera vez que se dibuja se compara la pantalla antes y despues: si las nubes no aparecen, se usa el dibujo de respaldo
+let revisado = false, simple = null;
+function muestra(gl) {
+  const q = cielo.en(ahoraT); if (!q) return null;
+  const { w, h, d } = q.a.imagen, [s, o, n, e] = cielo.zona, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, cv = mapa.getCanvas(), l = [];
+  for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+    const p = mapa.unproject([(cv.clientWidth * i) / 8, (cv.clientHeight * j) / 8]), u = (p.lng - o) / (e - o), v = (n - p.lat) / (n - s);
+    if (u < 0.1 || u > 0.9 || v < 0.1 || v > 0.9) continue;
+    if (TABLA[d[Math.floor(v * h) * w + Math.floor(u * w)] * 4 + 3] >= 200) l.push([Math.floor((W * i) / 8), Math.floor(H - (H * j) / 8)]);
+  }
+  return l.length >= 6 ? { l, c: leerPuntos(gl, l) } : null; // con cielo despejado no hay nada que comparar
+}
+const leerPuntos = (gl, l) => l.map(([x, y]) => { const p = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return p; });
+function revisar(gl, { l, c }) {
+  revisado = true;
+  const d = leerPuntos(gl, l), dif = d.reduce((s, p, i) => s + Math.abs(p[0] - c[i][0]) + Math.abs(p[1] - c[i][1]) + Math.abs(p[2] - c[i][2]), 0) / l.length;
+  if (dif < 12) setTimeout(pasarASimple, 0, "sin nubes en pantalla"); else informarNubes("bien");
+}
+function pasarASimple(motivo) {
+  if (simple) return;
+  const [s, o, n, e] = cielo.zona;
+  simple = new PintorSimple(cielo); simple.pintar(ahoraT);
+  mapa.addSource("nubesSimple", { type: "canvas", canvas: simple.lienzo, animate: false, coordinates: esquinas([o, s, e, n]) });
+  mapa.addLayer({ id: "nubesSimple", type: "raster", source: "nubesSimple", paint: { "raster-fade-duration": 0 } }, "provincias");
+  refrescarSimple(true); informarNubes(motivo);
+}
+function refrescarSimple(forzar) {
+  if (!simple || !(simple.pintar(ahoraT) || forzar)) return;
+  const f = mapa.getSource("nubesSimple"); f.play(); mapa.once("render", () => f.pause()); mapa.triggerRepaint();
+}
+// se anota si el mapa se dibuja bien en este modelo de telefono; no lleva datos de la persona
+function informarNubes(r) {
+  let g = ""; try { const gl = mapa.painter.context.gl, x = gl.getExtension("WEBGL_debug_renderer_info"); g = gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER); } catch {}
+  const t = `${r} · ${g}`.slice(0, 150);
+  if (leer("nubes") !== t) { guardar("nubes", t); registrar({ cambio: true, nubes: t }); }
+}
 mapa.on("load", () => {
   mapa.addLayer(capaPlana, "provincias");
   // cada rayo es un destello: blanco si acaba de caer, ambar y mas tenue segun pasan los minutos
@@ -186,7 +229,13 @@ function prepararMapa() {
   ponerRango();
   mapa.getSource("rayos").setData({ type: "FeatureCollection", features: estado.rayos.map(([m, la, lo]) => ({ type: "Feature", properties: { m }, geometry: { type: "Point", coordinates: [lo, la] } })) });
   pintarMarcas(); pintarYo(); ponerTiempo.vivo = null;
-  cielo.cargar(cielo.ultimo, cielo.ultimo).then(() => ponerTiempo(cielo.ultimo)).catch(() => {});
+  traerUltima(0, (prepararMapa.t = (prepararMapa.t || 0) + 1));
+}
+function traerUltima(vez, vuelta) {
+  cielo.cargar(cielo.ultimo, cielo.ultimo).then(() => ponerTiempo(cielo.ultimo)).catch((e) => {
+    // la imagen puede tardar unos segundos en estar lista: se intenta otras dos veces
+    if (vez < 2) setTimeout(() => prepararMapa.t === vuelta && traerUltima(vez + 1, vuelta), 4000); else informarNubes("sin imagen: " + e.message);
+  });
 }
 function ponerRango() {
   t0 = Math.max(cielo.inicio, Math.min(cielo.ultimo - 60 * MIN, (inicioTormenta() ?? Infinity) - 10 * MIN)); t1 = cielo.ultimo + (estado.proyeccion?.length || 0) * 10 * MIN;
@@ -359,12 +408,17 @@ $("respuestas").onclick = async (e) => {
   l.forEach((x) => (x.disabled = false));
 };
 const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), fetch(`/api/mio?yo=${yo()}`).then((r) => r.json())]).then(([g, m]) => {
-  gente = g; for (const k in m) mio[k] = Math.max(mio[k] || 0, m[k] * 1000);
+  const { _: p, ...l } = m;
+  gente = g; for (const k in l) mio[k] = Math.max(mio[k] || 0, l[k] * 1000);
   pintarGente();
+  // si se le pregunto hace poco y no ha respondido, la pregunta sale al abrir la app, entre por donde entre
+  if (p && p.t * 1000 > (+leer("pregVista") || 0) && !preguntando()) hojaPregunta(p.lugar);
 }).catch(() => {});
 // se abre al tocar la notificacion que pregunta
+const preguntando = () => !$("velo").hidden && !!$("hResp");
 function hojaPregunta(k) {
   if (!LUGARES[k]) return;
+  if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
   hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
@@ -381,7 +435,7 @@ async function preguntaTocada() {
     const c = await caches.open("tocada"), r = await c.match("/tocada"); if (!r) return;
     await c.delete("/tocada");
     const { k, t } = await r.json();
-    if (Date.now() - t < 10 * MIN && !$("hResp")?.offsetParent) hojaPregunta(k);
+    if (Date.now() - t < 10 * MIN && !preguntando()) hojaPregunta(k);
   } catch {}
 }
 
@@ -501,9 +555,9 @@ function elegir(k) {
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
 
 // Con la app cerrada o en segundo plano no se pide nada. Abierta, solo cuando ya puede haber una imagen nueva (cada 10 min).
-async function actualizar() {
+async function actualizar(alEntrar) {
   if (document.hidden) return;
-  if (estado?.lugares?.[lugar]?.eta === 0 || !estado) leerGente();
+  if (alEntrar === true || estado?.lugares?.[lugar]?.eta === 0 || !estado) leerGente();
   if (estado && Date.now() - Date.parse(estado.hora) < 9 * MIN) return;
   try {
     const n = await (await fetch("/api/estado")).json();
@@ -579,7 +633,7 @@ $("banner").onclick = () => ($("banner").hidden = true);
 
 /* ---------- mensajes superpuestos ---------- */
 const hoja = (html, medio) => { $("hojaCuerpo").innerHTML = html; $("velo").classList.toggle("medio", !!medio); $("velo").hidden = false; };
-const cerrar = () => { $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
+const cerrar = () => { if (preguntando()) guardar("pregVista", Date.now()); $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
 $("velo").onclick = (e) => { if (e.target === $("velo")) cerrar(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
 const COMPARTIR = '<svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
@@ -792,7 +846,16 @@ if ("serviceWorker" in navigator) {
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "4") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000);
-document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(); entrar(false); preguntaTocada(); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
+// al volver a la app se comprueba si hay una version nueva y se carga sola
+const huella = () => fetch("/app.js", { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag")).catch(() => null);
+let version0 = null, revisadaV = Date.now(); huella().then((h) => (version0 = h));
+async function versionNueva() {
+  if (Date.now() - revisadaV < 5 * MIN) return;
+  revisadaV = Date.now();
+  const h = await huella();
+  if (h && version0 && h !== version0 && !andando && $("velo").hidden) location.reload();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(true); versionNueva(); entrar(false); preguntaTocada(); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
 const preguntan = new URLSearchParams(location.search).get("pregunta");
 entrar(!!pedido);
 if (pedido) history.replaceState(null, "", "/");
