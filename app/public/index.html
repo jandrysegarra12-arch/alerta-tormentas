@@ -29,8 +29,10 @@
   </header>
   <div id="sobreMapa">
     <button id="btnProy" class="pildora" hidden>Ver proyección</button>
+    <button id="btnNubes" class="pildora">Volver a las nubes</button>
     <button id="btnYo" class="icono" aria-label="Mi ubicación" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
   </div>
+  <div id="leyenda"><span><i class="r3"></i>Últimas 24 h</span><span><i class="r2"></i>4 o más veces</span><span><i class="r15"></i>2 o 3</span><span><i class="r1"></i>1 vez</span></div>
   <div id="control">
     <button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
     <div class="linea">
@@ -66,6 +68,15 @@
     <p id="txGente" aria-live="polite"></p>
   </section>
   <section id="inamhi"></section>
+  <section id="secInunda" hidden>
+    <div class="titulo"><h3>Riesgo de inundación en Machala</h3><span id="inNivel" class="grado"></span></div>
+    <p id="inFrase"></p>
+    <div id="inDias"></div>
+    <h3 class="otro">Calles inundadas</h3>
+    <p id="inPrensa"></p>
+    <ul id="inFuentes"></ul>
+    <button id="btnCalles">Ver en el mapa</button>
+  </section>
   <section id="secRayos" hidden>
     <h3>Rayos</h3>
     <p id="frRayos"></p>

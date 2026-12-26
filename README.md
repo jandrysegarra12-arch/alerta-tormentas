@@ -29,6 +29,15 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Prueba:** 14 situaciones escritas a mano con respuesta esperada; acertó 13 en la última pasada. No es una medición con tormentas reales.
 - La decisión y su explicación se ven en la app. No lee los comentarios de las calificaciones.
 
+## Inundaciones en Machala
+
+- **Riesgo de inundación** (hoy y los dos días siguientes): lluvia acumulada en 12 horas, promedio de 8 modelos de Open-Meteo, más una décima parte de lo llovido en los 3 días anteriores. Bajo, Medio (10), Alto (16) y Muy alto (35). El aviso sale una vez por episodio, desde el nivel Alto y con un máximo de 12 horas de anticipación.
+- **Cómo se ajustó:** con nueve inundaciones de 2026 publicadas en la prensa. El nivel Medio cubre las nueve (71 de 359 días marcados) y el Alto cubre cinco (34 días). Son pocos casos y los mismos que sirvieron para el ajuste, así que el acierto real puede ser menor.
+- **Marea:** tabla oficial del INOCAR para Puerto Bolívar. Se informa cuando coincide con la lluvia, pero no sube el nivel, porque en esos nueve casos no mejoró el resultado.
+- **Calles inundadas:** el vigía busca noticias de las últimas 24 horas en medios conocidos (Bing Noticias y titulares de Google Noticias) y una IA extrae las calles y barrios. Solo se aceptan lugares de la lista que aparecen escritos en la noticia. No usa reportes de usuarios.
+- **Zonas que más se inundan** (`app/public/inundables.json`): 45 calles y barrios nombrados en noticias de 2024 y 2026, con sus fechas. Cuatro no tienen ubicación en OpenStreetMap y aparecen solo en la lista.
+- **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia publicada, no hay reporte.
+
 ## Privacidad y consumo
 - La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono.
 - Con la app cerrada no se ejecuta nada en el teléfono: las notificaciones las envía el servidor. Abierta, pide datos solo cuando puede haber una imagen nueva.
@@ -66,5 +75,5 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 ## Datos y créditos
 GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth · cantones: INEC y OCHA ROLAC 2019, vía [geoBoundaries](https://www.geoboundaries.org) (CC BY 3.0 IGO), simplificados ·
 [Sentinel-2 cloudless 2016](https://s2maps.eu) de EOX IT Services GmbH (contiene datos Copernicus Sentinel modificados, CC BY 4.0) ·
-rutas de Mi viaje: OpenStreetMap (ODbL) con OSRM · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
+mareas: INOCAR · calles de Machala y rutas de Mi viaje: OpenStreetMap (ODbL), rutas con OSRM · MapLibre GL JS (BSD-3) · mp4-muxer (MIT) · fuente Barlow (OFL).
 Hecho por @jandry.dsd3 con Claude. Licencia MIT.

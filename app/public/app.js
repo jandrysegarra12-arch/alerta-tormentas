@@ -32,14 +32,14 @@ const esquinas = ([o, s, e, n]) => [[o, n], [e, n], [e, s], [o, s]];
 const VACIO = { type: "FeatureCollection", features: [] };
 const limites = fetch("/base.json").then((r) => r.json());
 const mapa = new maplibregl.Map({
-  container: "mapa", center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, minZoom: 4.6, maxZoom: 13, maxPitch: 0,
+  container: "mapa", center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, minZoom: 4.6, maxZoom: 16, maxPitch: 0,
   pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
   style: {
     version: 8,
     sources: {
       fondo: { type: "image", url: "/fondo.webp", coordinates: esquinas(LIMITES.fondo) },
       eloro: { type: "image", url: "/fondo-eloro.webp", coordinates: esquinas(LIMITES.eloro) },
-      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · INEC (cantones, 2019) · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo" },
+      limites: { type: "geojson", data: "/base.json", attribution: "GOES-19 NOAA · NASA · INEC (cantones, 2019) · Natural Earth · Sentinel-2 cloudless por EOX (Copernicus 2016) · Pronóstico: Open-Meteo · Mareas: INOCAR · Calles: OpenStreetMap" },
       rayos: { type: "geojson", data: VACIO },
     },
     layers: [
@@ -80,7 +80,7 @@ function ponerTiempo(t, deBarra) {
   $("btnProy").hidden = andando || t1 <= cielo.ultimo || ahoraT < cielo.ultimo - 30000 || ahoraT >= t1 - 30000;
   if (simple) refrescarSimple(); else mapa.triggerRepaint();
 }
-const verRayos = (v) => { for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
+const verRayos = (v) => { if (enCalles) v = false; for (const c of ["rayos", "rayosHalo"]) mapa.setLayoutProperty(c, "visibility", v ? "visible" : "none"); marcas.forEach((m) => m.flecha && (m.getElement().style.display = v ? "" : "none")); };
 const ICONO = { play: "M8 5v14l11-7z", pausa: "M7 5h4v14H7zM13 5h4v14h-4z" };
 function parar() { andando = false; $("play").querySelector("path").setAttribute("d", ICONO.play); $("play").setAttribute("aria-label", "Reproducir"); if (estado) ponerTiempo(ahoraT, true); }
 function avanzar(ahora) {
@@ -497,6 +497,84 @@ function pintarInamhi() {
   c.innerHTML = `<h3>INAMHI: advertencia ${esc(a.grado.toLowerCase())}</h3><p>${esc(a.evento)}. ${Date.parse(a.ini) > Date.now() ? `Desde ${f(a.ini)} hasta` : "Vigente hasta"} ${f(a.fin)}.</p><a href="https://www.inamhi.gob.ec/pronostico/advertencia.pdf" target="_blank" rel="noopener">Documento oficial</a>`;
 }
 
+/* ---------- inundaciones en Machala ---------- */
+const RIESGO = ["Bajo", "Medio", "Alto", "Muy alto"], hora = (t) => t.slice(11, 16), coma = (v, d = 0) => v.toLocaleString("es-EC", { minimumFractionDigits: d, maximumFractionDigits: d });
+let enCalles = false, calles = null, nombresCalles = [], globo = null;
+const reportadas = () => { const m = new Map(); for (const n of estado?.inundacion?.noticias || []) if (Date.now() - Date.parse(n.t) < 24 * 60 * MIN) for (const k of n.lugares) if (!m.has(k)) m.set(k, n); return m; };
+const cargarCalles = async () => (calles ||= await fetch("/inundables.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+const diaDe = (f) => { const h = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), n = Math.round((Date.parse(f) - Date.parse(h)) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()); };
+async function pintarInunda() {
+  const q = estado.inundacion, dias = (q?.dias || []).filter((d) => Date.parse(d.fin) > Date.now() || d.fecha >= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10));
+  $("secInunda").hidden = lugar !== "machala" || !dias.length || Date.now() - Date.parse(q.h_riesgo) > 12 * 3600000;
+  if ($("secInunda").hidden) return;
+  // el encabezado resume las proximas 24 horas: la lluvia de esta noche puede contar para el dia siguiente
+  const d = dias.filter((x) => Date.parse(x.ini) - Date.now() < 24 * 60 * MIN).sort((a, b) => b.nivel - a.nivel)[0] || dias[0], m = d.marea;
+  $("inNivel").textContent = RIESGO[d.nivel]; $("inNivel").className = "grado r" + d.nivel;
+  $("inFrase").textContent = d.mm < 1 ? "Sin lluvia importante en las próximas 24 horas." : `Hasta ${coma(d.mm)} mm de lluvia, sobre todo de ${hora(d.ini)} a ${hora(d.fin)}.${d.coincide ? ` Coincide con marea alta de ${coma(m.m, 1)} m a las ${hora(m.t)}, que dificulta el desagüe.` : ""}`;
+  const altas = (f) => (q.mareas || []).filter((x) => x.alta && x.t.startsWith(f)).map((x) => `${hora(x.t)} (${coma(x.m, 1)} m)`).join(" y ");
+  $("inDias").innerHTML = dias.map((x) => `<div><b>${diaDe(x.fecha)}</b><span class="grado r${x.nivel}">${RIESGO[x.nivel]}</span><span>${x.mm < 1 ? "Sin lluvia importante" : `${coma(x.mm)} mm`}</span><small>${altas(x.fecha) ? `Marea alta: ${altas(x.fecha)}` : ""}</small></div>`).join("");
+  let c; try { c = await cargarCalles(); } catch { $("inPrensa").textContent = ""; $("btnCalles").hidden = true; return; }
+  const r = reportadas(), nombre = (k) => c.lugares.find((x) => x.id === k)?.n, l = [...r.keys()].map(nombre).filter(Boolean), nt = (q.noticias || []).filter((n) => Date.now() - Date.parse(n.t) < 24 * 60 * MIN);
+  const mas = [...c.lugares].sort((a, b) => b.f.length - a.f.length).slice(0, 6).map((x) => x.n);
+  $("btnCalles").hidden = false;
+  $("inPrensa").textContent = `${l.length ? `Reportadas en la prensa en las últimas 24 horas: ${l.join(", ")}.` : nt.length ? "La prensa reporta inundaciones en Machala, sin precisar calles." : "Sin reportes en la prensa en las últimas 24 horas."} Las que más se inundan: ${mas.join(", ")}.`;
+  $("inFuentes").innerHTML = nt.filter((n) => /^https:\/\//.test(n.url)).slice(0, 4).map((n) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.titulo)}</a><small>${esc(n.medio)}, ${hora(n.t)}</small></li>`).join("");
+  if (enCalles) datosCalles();
+}
+function datosCalles() {
+  const r = reportadas(), f = [];
+  for (const x of calles.lugares) {
+    const p = { id: x.id, v: x.f.length, r: r.has(x.id) ? 1 : 0 };
+    if (x.l) f.push({ type: "Feature", properties: p, geometry: { type: "MultiLineString", coordinates: x.l } });
+    else if (x.p) f.push({ type: "Feature", properties: p, geometry: { type: "Point", coordinates: x.p } });
+  }
+  mapa.getSource("inundables").setData({ type: "FeatureCollection", features: f });
+  rotularCalles();
+}
+// se rotulan primero las reportadas y las que mas se repiten; al acercar el mapa caben mas
+function rotularCalles() {
+  nombresCalles.forEach((m) => m.remove()); nombresCalles = [];
+  if (!enCalles) return;
+  const r = reportadas(), puestos = [], cerca = mapa.getZoom(), minimo = cerca >= 14 ? 1 : cerca >= 13 ? 2 : 4;
+  const l = calles.lugares.filter((x) => (x.l || x.p) && (r.has(x.id) || x.f.length >= minimo)).sort((a, b) => r.has(b.id) - r.has(a.id) || b.f.length - a.f.length);
+  for (const x of l) {
+    const t = x.l && x.l.reduce((a, b) => (b.length > a.length ? b : a)), p = x.p || t[Math.floor(t.length / 2)], q = mapa.project(p), w = x.n.length * 3.8 + 6;
+    if (puestos.some((o) => Math.abs(o.x - q.x) < o.w + w && Math.abs(o.y - q.y) < 18)) continue;
+    puestos.push({ x: q.x, y: q.y, w });
+    const e = document.createElement("div");
+    e.className = "rotulo" + (r.has(x.id) ? " ya" : ""); e.textContent = x.n;
+    nombresCalles.push(new maplibregl.Marker({ element: e, anchor: "bottom", offset: [0, x.p ? -9 : -4] }).setLngLat(p).addTo(mapa));
+  }
+}
+function capasCalles() {
+  const linea = (ls) => ({ type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: ls } } }), por = (...v) => ["interpolate", ["linear"], ["zoom"], ...v];
+  const color = ["case", ["==", ["get", "r"], 1], "#ea3a50", ["step", ["get", "v"], "#e8c987", 2, "#f0ae3c", 4, "#f08a24"]];
+  mapa.addSource("redC", linea(calles.red.c)); mapa.addSource("redG", linea(calles.red.g)); mapa.addSource("inundables", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  mapa.addLayer({ id: "calle1", type: "line", source: "redC", paint: { "line-color": "#c3ccd6", "line-opacity": 0.35, "line-width": por(11, 0.4, 16, 3) } });
+  mapa.addLayer({ id: "calle2", type: "line", source: "redG", paint: { "line-color": "#d5dce4", "line-opacity": 0.6, "line-width": por(11, 0.8, 16, 5) } });
+  mapa.addLayer({ id: "calle3", type: "line", source: "inundables", filter: ["!=", ["geometry-type"], "Point"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": por(11, 2.5, 16, 9) } });
+  mapa.addLayer({ id: "calle4", type: "circle", source: "inundables", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-color": color, "circle-opacity": 0.85, "circle-radius": por(11, 5, 16, 26), "circle-stroke-width": 1.5, "circle-stroke-color": "#10151c" } });
+  mapa.on("moveend", () => enCalles && rotularCalles());
+  mapa.on("click", (e) => {
+    if (!enCalles) return;
+    const { x, y } = e.point, f = mapa.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ["calle4", "calle3"] })[0]; globo?.remove();
+    if (!f) return;
+    const c = calles.lugares.find((q) => q.id === f.properties.id), n = reportadas().get(c.id), fe = c.f.map((q) => new Date(q + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }));
+    globo = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(e.lngLat).setHTML(`<b>${esc(c.n)}</b><p>${n ? `Reportada por ${esc(n.medio)} a las ${hora(n.t)}. ` : ""}Inundaciones publicadas: ${fe.join(", ")}.</p>`).addTo(mapa);
+    mapa.easeTo({ center: e.lngLat, duration: QUIETO ? 0 : 400 });
+  });
+}
+async function verCalles(si) {
+  if (si) { try { await cargarCalles(); } catch { return; } if (!listo) return; if (!mapa.getSource("inundables")) capasCalles(); parar(); }
+  enCalles = si; document.body.classList.toggle("calles", si); globo?.remove();
+  for (const c of ["calle1", "calle2", "calle3", "calle4"]) if (mapa.getLayer(c)) mapa.setLayoutProperty(c, "visibility", si ? "visible" : "none");
+  for (const c of ["nubes", "nubesSimple"]) if (mapa.getLayer(c)) mapa.setLayoutProperty(c, "visibility", si ? "none" : "visible");
+  if (si) { verRayos(false); datosCalles(); $("panel").classList.remove("abierto"); $("panel").scrollTo?.(0, 0); scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" }); mapa.fitBounds([[-79.984, -3.286], [-79.922, -3.238]], { padding: 24, duration: QUIETO ? 0 : 900 }); }
+  else { nombresCalles.forEach((m) => m.remove()); nombresCalles = []; ponerTiempo.vivo = null; ponerTiempo(ahoraT); mapa[QUIETO ? "jumpTo" : "easeTo"]({ center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, duration: 700 }); }
+}
+$("btnCalles").onclick = () => verCalles(true);
+$("btnNubes").onclick = () => verCalles(false);
+
 function pintarCiudades() {
   const ver = mias.includes(lugar) ? mias : [...mias, lugar];
   $("misCiudades").innerHTML = ver.map((k) => `<button data-k="${k}" aria-current="${k === lugar}">${LUGARES[k][0]}</button>`).join("") + '<button id="mas" aria-label="Elegir ciudades">+</button>';
@@ -511,7 +589,7 @@ function pintarPanel() {
   if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
     for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
     $("revision").hidden = true;
-    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias"]) $(x).hidden = true;
+    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "secInunda"]) $(x).hidden = true;
     $("alerta").className = ""; return; }
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
   $("revision").hidden = viejo || !rv;
@@ -528,7 +606,7 @@ function pintarPanel() {
     if (y) r.filas.splice(i >= 0 ? i + 1 : r.filas.length, 0, ["Rayo más cercano a tu ubicación", `${enKm(y.km)} ${ABREV[y.donde]}`.replace(/^m/, "M")]);
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
-  pintarHora(); pintarRayos(); pintarInamhi(); pintarViaje();
+  pintarHora(); pintarRayos(); pintarInamhi(); pintarInunda(); pintarViaje();
   const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
@@ -558,6 +636,7 @@ function pintarPanel() {
 }
 
 function elegir(k) {
+  if (enCalles) verCalles(false);
   lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
   pintarCiudades(); pintarPanel();
   parar();

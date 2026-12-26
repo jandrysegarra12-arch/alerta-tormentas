@@ -361,7 +361,8 @@ async function rutas(req, env) {
     if (r.endsWith("/enviar")) {
       const d = await cuerpoJson(req, 4e4);
       const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
-        fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
+        fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}),
+        inunda: (s) => { const a = ciudades(s).includes("machala") && d.inunda?.machala; return a ? { titulo: a.titulo, texto: a.texto, nivel: 2, lugar: "machala" } : null; } };
       // a quien ya respondio durante esta tormenta no se le vuelve a preguntar
       const ya = {};
       for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta") ya[x.id] = await respondidas(env, persona(x.id));

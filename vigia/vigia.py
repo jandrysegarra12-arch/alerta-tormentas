@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 import fuentes
+import inundacion
 import ajuste
 import revisor
 import satelite as sat
@@ -396,6 +397,11 @@ def decidir_avisos(estado, previo, ahora):
                                texto=f"{a['evento']}. Vigente del {f(a['ini']):%d/%m %H:%M} al {f(a['fin']):%d/%m %H:%M}."))
         vistas[k] = clave
     estado["inamhi_avisadas"] = vistas
+    inu = estado.get("inundacion") or {}
+    av, mem_inu = inundacion.aviso(inu, (previo or {}).get("inunda_avisada"), ahora)
+    if av:
+        envios.append(av)
+    estado["inunda_avisada"] = mem_inu
     dia = (previo or {}).get("resumen")
     # sale a las 6, o a las 7 u 8 para quien tiene silencio hasta esa hora
     if estado.get("pronostico") and local.hour in (6, 7, 8) and dia != f"{local:%Y-%m-%d %H}":
@@ -408,6 +414,9 @@ def decidir_avisos(estado, previo, ahora):
                 envios.append(dict(tipo="resumen", lugar=k, nivel=0, titulo=f"Hoy en {LUGARES[k][0]}: {cuanto(d['med'])}",
                                    texto=(f"Lluvia probable {' y '.join(tr)}, {d['med']:.0f} mm."
                                           if tr and d["med"] >= 1 else "No se espera lluvia importante.")))
+                ri = next((x for x in inu.get("dias") or [] if x["fecha"] == hoy), None) if k == "machala" else None
+                if ri and ri["nivel"] >= 2:
+                    envios[-1]["texto"] += f" Riesgo {inundacion.NOMBRES[ri['nivel']].lower()} de inundación."
     estado["avisos"], estado["resumen"] = mem, dia
     return envios
 
@@ -424,6 +433,8 @@ def para(u, envios, hora):
         l.append("tormenta")
     if hay("inamhi"):
         l.append("inamhi")
+    if hay("inunda", lambda e: e["nivel"] >= minimo):
+        l.append("inunda")
     if u.get("resumen") and hora == min(max(s[1] if s else 6, 6), 8) and hay("resumen"):
         l.append("resumen")
     if callado:
@@ -470,6 +481,7 @@ def revisar():
         except Exception as e:
             print("no se guardo la observacion:", repr(e))
     estado["hora_pron"] = hp
+    estado["inundacion"] = inundacion.actualizar(ahora, (previo or {}).get("inundacion"), api)
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
     tienen = set((previo or {}).get("cuadros") or []) if (previo or {}).get("zona") == estado["zona"] else set()
@@ -498,9 +510,9 @@ def revisar():
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}
-        rayo, pregunta = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta"))
+        rayo, pregunta, inunda = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta", "inunda"))
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

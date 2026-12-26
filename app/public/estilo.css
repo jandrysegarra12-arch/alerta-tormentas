@@ -236,3 +236,30 @@ p + .fichas { margin-top: 14px; }
   .velo { align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* inundaciones en Machala */
+#secInunda .titulo h3 { margin-bottom: 0; }
+#inNivel, #inDias .grado { gap: 7px; }
+#inNivel::before, #inDias .grado::before { content: ""; width: 11px; height: 11px; border-radius: 3px; background: #5d676e; }
+#secInunda .r1::before { background: #e8c987; } #secInunda .r2::before { background: #f08a24; } #secInunda .r3::before { background: #ea3a50; }
+#inFrase, #inPrensa { margin-top: 4px; color: var(--suave); }
+#inDias { margin-top: 10px; }
+#inDias div { display: grid; grid-template-columns: 5.4rem 6.2rem 1fr; gap: 0 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linea); }
+#inDias b { font-weight: 600; }
+#inDias small { grid-column: 1 / -1; font-size: .88rem; color: var(--suave); }
+#inFuentes { list-style: none; padding: 0; }
+#inFuentes li { padding: 9px 0; border-bottom: 1px solid var(--linea); }
+#inFuentes a { color: var(--texto); font-weight: 500; text-underline-offset: 3px; }
+#inFuentes small { display: block; color: var(--suave); font-size: .88rem; }
+#btnCalles { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
+#btnNubes, .calles #control, .calles #btnProy, .calles .ciudadM, .calles .rumbo { display: none; }
+.calles #btnNubes { display: block; }
+#leyenda { display: none; position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 24px; min-height: 48px; padding: 8px 14px; border-radius: 8px; background: var(--vidrio); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: .88rem; }
+.calles #leyenda { display: flex; }
+#leyenda span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#leyenda i { width: 11px; height: 11px; border-radius: 3px; background: #e8c987; } #leyenda .r15 { background: #f0ae3c; } #leyenda .r2 { background: #f08a24; } #leyenda .r3 { background: #ea3a50; }
+.maplibregl-popup { z-index: 3; }
+.rotulo { color: #fff; font-size: 12.5px; font-weight: 600; text-shadow: 0 0 3px #000, 0 0 6px #000, 0 0 2px #000; white-space: nowrap; pointer-events: none; }
+.rotulo.ya { color: #ffb3bd; }
+.maplibregl-popup-content { background: var(--alto) !important; color: var(--texto); border-radius: 8px !important; padding: 11px 13px !important; font: 400 14px/1.4 Barlow, sans-serif; }
+.maplibregl-popup-tip { border-top-color: var(--alto) !important; border-bottom-color: var(--alto) !important; }
