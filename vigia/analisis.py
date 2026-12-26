@@ -30,6 +30,8 @@ UMBRAL = -52.0        # tope de nube de tormenta (grados C)
 AREA_MIN = 150.0      # km2
 RADIO = 6.0           # km: "ya esta encima"
 MARGEN = 25           # pixeles alrededor de la tormenta para medir su movimiento
+ACTIVA = -62.0        # tope de la zona activa de la tormenta (grados C)
+NIVELES = (-52, -58, -65, -73)  # debil, moderado, fuerte, extremo
 MAX_MIN = 120         # no se extrapola mas alla de 2 horas
 RUMBOS = ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
 
@@ -150,6 +152,12 @@ def tormentas(imagenes, rayos):
         if area < AREA_MIN:
             continue
         dist = ndi.distance_transform_edt(~m) * KM_PX
+        # zona activa: topes muy frios o rayos. El resto de la nube es la parte exterior, con lluvia mas suave
+        activa = m & (suave <= ACTIVA)
+        if len(rayos):
+            suyos = dist[rf, rc] <= 12
+            activa[rf[suyos], rc[suyos]] = True
+        nucleo = ndi.distance_transform_edt(~activa) * KM_PX if activa.any() else None
         nr = int((dist[rf, rc] <= 12).sum()) if len(rayos) else 0
         tmin = float(t[m].min())
         if tmin > -60 and nr == 0:
@@ -168,7 +176,7 @@ def tormentas(imagenes, rayos):
         pf, pc = _contorno(m)
         pla, plo = _latlon(np.clip(pf, 0, ALTO - 1), np.clip(pc, 0, ANCHO - 1))
         salida.append(dict(
-            m=m, dist=dist, lat=float(la), lon=float(lo), area=float(area), tmin=tmin, rayos=nr,
+            m=m, dist=dist, nucleo=nucleo, lat=float(la), lon=float(lo), area=float(area), tmin=tmin, rayos=nr,
             ve=ve, vn=vn, conf=conf, crece=crece,
             borde=[[round(float(a), 3), round(float(b), 3)] for a, b in zip(pla, plo)]))
     return salida
@@ -210,6 +218,11 @@ def duracion(s, lat, lon, eta):
     return int(max(round((mins[fuera[0]] - eta) * 0.55 / 10) * 10, 10)), False
 
 
+def nivel_de(tope, rayos15=0):
+    """1 debil, 2 moderado, 3 fuerte, 4 extremo: los mismos cortes de color del mapa, y los rayos cercanos lo suben."""
+    return max(1, sum(tope <= x for x in NIVELES), 2 if rayos15 else 0, 3 if rayos15 >= 10 else 0, 4 if rayos15 >= 40 else 0)
+
+
 def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
     """Situacion de un lugar: nivel 0 tranquilo, 1 vigilancia, 2 aviso, 3 alerta.
 
@@ -242,6 +255,11 @@ def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
                  mmh=round(float(mm_hora(np.percentile(t[s["m"]], 40))), 1) if eta else 0.0)
         r.update(tormenta=k, dist=round(d), eta=eta,
                  donde=rumbo(cm[j] - c0, f0 - fm[j]) if d > RADIO else None)
+
+        def paso(desde):
+            """Tope mas frio de la nube que pasaria por la ciudad en la hora que sigue a `desde` minutos."""
+            m = np.arange(desde, desde + 61, 5)
+            return float(ndi.map_coordinates(ndi.uniform_filter(t, 3), [f0 + s["vn"] * m / 60 / KM_PX, c0 - s["ve"] * m / 60 / KM_PX], order=1, mode="nearest").min())
         if eta is not None:
             r["dura"], r["dura_min"] = duracion(s, lat, lon, eta)
             if eta == 0 and r["dura"] and not r["dura_min"]:
@@ -256,8 +274,20 @@ def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
             if rayos_ok and r["rayos30"] == 0 and aqui > UMBRAL:
                 # solo el borde de la nube y sin rayos: resto de tormenta, no lluvia fuerte
                 r.update(nivel=1, resto=True, mmh=0.0, dura=None)
+            elif rayos_ok and r["nivel"] == 2:
+                # nube de tormenta encima pero sin rayos cerca: es la zona exterior. La activa puede venir detras
+                _, n = llegada(dict(s, dist=s["nucleo"]), lat, lon) if s["nucleo"] is not None else (0, None)
+                if n != 0:
+                    r.update(clase="exterior", mmh=min(r["mmh"], 2.4), activa=max(5, int(round((n - edad) / 5) * 5)) if n else None)
+            r["grado"] = nivel_de(aqui, r["rayos15"]) if not r.get("activa") else nivel_de(paso(r["activa"]))
         elif eta is not None:
             r["nivel"] = 3 if eta <= 40 and s["rayos"] else 2
+            _, n = llegada(dict(s, dist=s["nucleo"]), lat, lon) if s["nucleo"] is not None else (0, None)
+            r["activa"] = max(5, int(round((n - edad) / 5) * 5)) if n else None
+            if rayos_ok and n is None:
+                r.update(clase="exterior", nivel=2)
+            # nivel de la parte de la nube que va a pasar por la ciudad en la hora siguiente
+            r["grado"] = nivel_de(paso(eta))
         elif d <= 120:
             r["nivel"] = 1
     if r["rayos30"] >= 3 and r["nivel"] < 3 and r["rayos15"]:

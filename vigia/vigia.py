@@ -122,6 +122,13 @@ def mensaje(nombre, e, ahora, desde=None):
         return "nada", f"Sin tormenta en {nombre}", "Nubosidad residual, con posible llovizna."
     if e["eta"] == 0:
         ini = f"Desde {reloj(desde or ahora, 0)}"
+        if e.get("clase") == "exterior":
+            cerca = f" Rayo más cercano: a {round(e['rayo_km'])} km." if (e.get("rayo_km") or 999) <= 100 else ""
+            if e.get("activa"):
+                e["frase"] = f"La zona activa llegaría a {reloj(ahora, e['activa'])} aproximadamente. Antes, posible lluvia."
+                return "aqui", f"Tormenta en camino a {nombre}", e["frase"] + cerca
+            e["frase"] = "Zona exterior de una tormenta, sin rayos cercanos."
+            return "aqui", f"Posible lluvia en {nombre}", e["frase"] + cerca
         t = (f"{ini}. Aún no se puede estimar a qué hora termina." if e.get("brote") or not d
              else f"{ini}. Continuará al menos hasta {reloj(ahora, 120)}." if e.get("dura_min")
              else f"{ini} hasta {reloj(ahora, max(d, 20))} aproximadamente.")
@@ -130,6 +137,12 @@ def mensaje(nombre, e, ahora, desde=None):
         fin = None if sin_fin else ahora + timedelta(minutes=120 if e.get("dura_min") else max(d, 20))
         e.update(frase=t, ini=int((desde or ahora).timestamp()), fin=int(fin.timestamp()) if fin else None, abierto=bool(e.get("dura_min")) and not sin_fin)
         return "aqui", f"Tormenta en {nombre}", t + ray
+    if e["eta"] and e.get("clase") == "exterior":
+        e["frase"] = f"La zona exterior de una tormenta llegaría a {reloj(ahora, e['eta'])} aproximadamente. Está a {e['dist']} km."
+        return "viene", f"Posible lluvia en camino a {nombre}", e["frase"] + ray
+    if e["eta"] and (e.get("activa") or 0) > e["eta"] + 15:
+        e["frase"] = f"La lluvia empezaría a {reloj(ahora, e['eta'])} y la zona activa llegaría a {reloj(ahora, e['activa'])} aproximadamente."
+        return "viene", f"Tormenta en camino a {nombre}", e["frase"] + ray
     if e["eta"]:
         t = (f"Llegaría a {reloj(ahora, e['eta'])} y duraría hasta {reloj(ahora, e['eta'] + max(d, 20))} aproximadamente."
              if d and not e.get("brote") and not e.get("dura_min") else f"Llegaría a {reloj(ahora, e['eta'])} aproximadamente.")
@@ -242,6 +255,9 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
         if p60:
             if e["rayos15"] == 0:
                 mm60 = [min(v, 6.0) for v in mm60]
+            fuerte = gente["n"] >= 1 and gente["fuerte"] * 2 >= gente["n"]
+            if e.get("clase") == "exterior" and e["tipo"] == "aqui" and not fuerte:
+                mm60 = [min(v, 2.4) if not e.get("activa") or i * 10 < e["activa"] else v for i, v in enumerate(mm60)]
             if gente["n"] >= 2 and gente["fuerte"] * 2 >= gente["n"]:
                 mm60 = [max(v, 10.0) if i < 3 else v for i, v in enumerate(mm60)]
                 e["mmh"] = max(e["mmh"], 10.0) if e["tipo"] == "aqui" else e["mmh"]
@@ -258,6 +274,15 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
             e.pop("h60", None)
         if rev:
             revisor.aplicar(e, rev, n)
+        # si la gente confirma, la lluvia deja de ser "posible"
+        if e.get("clase") == "exterior" and e["tipo"] == "aqui" and not e.get("activa") and gente["si"] * 2 > gente["n"]:
+            e["titulo"] = f"Lluvia{' fuerte' if gente['fuerte'] * 2 > gente['n'] else ''} en {n}"
+        if e["tipo"] == "nada":
+            e["grado"] = 0
+        elif gente["n"] >= 2 and gente["fuerte"] * 2 > gente["n"]:
+            e["grado"] = max(e.get("grado", 1), 3)
+        else:
+            e.setdefault("grado", 1)
     ruta = {}
     for k, (n, la, lo) in EN_RUTA.items():
         c, f = (int(round(float(v))) for v in a_pixel(la, lo))
@@ -270,7 +295,7 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
         hora=ahora.isoformat(timespec="seconds"), imagen=imgs[-1][0].isoformat(),
         zona=[sat.SUR, sat.OESTE, sat.NORTE, sat.ESTE], lugares=lugares, rayos_ok=ok > 0.6 * max(total, 1),
         tormentas=[{q: (round(v, 2) if isinstance(v, float) else v) for q, v in s.items()
-                    if q not in ("m", "dist")} for s in sts],
+                    if q not in ("m", "dist", "nucleo")} for s in sts],
         rayos=[[round(float(a), 1), round(float(b), 3), round(float(c), 3)]
                for a, b, c in rayos[np.lexsort((rayos[:, 0], lejos_de_todo(rayos)))][:500]], revisiones=revisiones,
         pronostico={k: p for k, p in con_pronostico.items() if k in LUGARES} if con_pronostico else None, ruta=ruta,
@@ -316,7 +341,9 @@ def final(nombre, m):
     a, b = (datetime.fromisoformat(m[q]).astimezone(EC) for q in ("desde", "ultima"))
     d = round((b - a).total_seconds() / 600) * 10
     dura = "" if d < 20 else f" Duró {d} min." if d < 60 else f" Duró {d // 60} h{f' {d % 60} min' if d % 60 else ''}."
-    return dict(titulo=f"Terminó la tormenta en {nombre}", texto=f"Sin actividad desde las {b:%H:%M}.{dura} Puede quedar llovizna.")
+    # si solo paso la zona exterior no se habla de tormenta (los registros anteriores a este dato si lo eran)
+    que = "tormenta" if m.get("encima", True) else "lluvia"
+    return dict(titulo=f"Terminó la {que} en {nombre}", texto=f"Sin actividad desde las {b:%H:%M}.{dura} Puede quedar llovizna.")
 
 
 def decidir_avisos(estado, previo, ahora):
@@ -324,7 +351,7 @@ def decidir_avisos(estado, previo, ahora):
     mem = dict((previo or {}).get("avisos") or {})
     envios = []
     for k, e in estado["lugares"].items():
-        m = mem.get(k) or {"nivel": 0, "hora": None, "calma": 0}
+        m = mem.get(k) or {"nivel": 0, "hora": None, "calma": 0, "encima": False}
         hace = 1e9 if not m["hora"] else (ahora - datetime.fromisoformat(m["hora"])).total_seconds() / 60
         if e["nivel"] >= 2:
             if e["nivel"] > m["nivel"] or hace >= 180:
@@ -333,12 +360,14 @@ def decidir_avisos(estado, previo, ahora):
             else:
                 m = {**m, "calma": 0}
             if e.get("eta") == 0:
+                if e.get("clase") != "exterior":
+                    m = {**m, "encima": True}
                 m = {**m, "desde": m.get("desde") or ahora.isoformat(timespec="seconds"), "ultima": ahora.isoformat(timespec="seconds")}
         elif m["nivel"]:
             m = {**m, "calma": m.get("calma", 0) + 1}
             if m["calma"] >= 3:  # tres lecturas seguidas (media hora) sin tormenta: se avisa el final
                 envios.append(dict(tipo="fin", lugar=k, nombre=LUGARES[k][0], nivel=m["nivel"], **final(LUGARES[k][0], m)))
-                m = {"nivel": 0, "hora": None, "calma": 0}
+                m = {"nivel": 0, "hora": None, "calma": 0, "encima": False}
         mem[k] = m
     otros, local = dict((previo or {}).get("otros") or {}), ahora.astimezone(EC)
     lejos = lambda q, mins: not q or (ahora - datetime.fromisoformat(q)).total_seconds() >= mins * 60
@@ -465,7 +494,7 @@ def revisar():
         lote = []
         for u in api("/api/vigia/suscriptores"):
             lote += [dict(id=u["id"], tipo=t) for t in para(u, envios, ahora.astimezone(EC).hour)]
-        lugares = {k: {q: e.get(q) for q in ("tipo", "nivel", "nombre", "titulo", "texto", "frase", "ini", "fin", "abierto", "rayos30", "rayo_km")} for k, e in estado["lugares"].items()}
+        lugares = {k: {q: e.get(q) for q in ("tipo", "clase", "activa", "nivel", "nombre", "titulo", "texto", "frase", "ini", "fin", "abierto", "rayos30", "rayo_km")} for k, e in estado["lugares"].items()}
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}

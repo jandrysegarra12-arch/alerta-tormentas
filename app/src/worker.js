@@ -71,8 +71,10 @@ export function componer(claves, lugares, minimo) {
   if (!con.length) return { titulo: `Sin tormenta en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Recibirás un aviso si se acerca una.", nivel: 0 };
   const nivel = Math.max(...con.map((l) => l.nivel));
   if (con.length === 1) return { titulo: con[0].titulo, texto: con[0].texto, nivel };
-  const aqui = con.filter((l) => l.tipo === "aqui").map((l) => l.nombre), viene = con.filter((l) => l.tipo === "viene").map((l) => l.nombre);
-  const titulo = !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
+  // en la zona exterior de la nube no hay tormenta sobre la ciudad: solo posible lluvia, o la tormenta viene detras
+  const ext = (l) => l.clase === "exterior", de = (f) => con.filter(f).map((l) => l.nombre);
+  const aqui = de((l) => l.tipo === "aqui" && !ext(l)), viene = de((l) => (l.tipo === "viene" && !ext(l)) || (l.tipo === "aqui" && ext(l) && l.activa)), agua = de((l) => ext(l) && !(l.tipo === "aqui" && l.activa));
+  const titulo = agua.length ? [aqui.length && `Tormenta en ${lista(aqui)}`, viene.length && `Tormenta en camino a ${lista(viene)}`, `Posible lluvia en ${lista(agua)}`].filter(Boolean).map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join("; ") : !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
   const r = con.filter((l) => l.rayos30 && l.rayo_km != null).sort((a, b) => a.rayo_km - b.rayo_km)[0];
   return { titulo, texto: frases(con) + (r ? `\nRayo más cercano: a ${Math.max(1, Math.round(r.rayo_km))} km de ${r.nombre}.` : ""), nivel };
 }
@@ -87,7 +89,8 @@ export function componerFin(claves, fin, minimo) {
   const l = claves.map((k) => fin[k]).filter((x) => x && x.nivel >= minimo);
   if (!l.length) return null;
   if (l.length === 1) return { titulo: l[0].titulo, texto: l[0].texto, nivel: 0 };
-  if (l.every((x) => x.texto === l[0].texto && x.nombre && x.titulo.startsWith("Terminó"))) return { titulo: `Terminó la tormenta en ${lista(l.map((x) => x.nombre))}`, texto: l[0].texto, nivel: 0 };
+  const q = l[0].titulo.match(/^Terminó la (tormenta|lluvia) en /)?.[1];
+  if (q && l.every((x) => x.texto === l[0].texto && x.nombre && x.titulo.startsWith(`Terminó la ${q}`))) return { titulo: `Terminó la ${q} en ${lista(l.map((x) => x.nombre))}`, texto: l[0].texto, nivel: 0 };
   return { titulo: "Fin de la tormenta", texto: l.map((x) => `${x.titulo}. ${x.texto}`).join("\n"), nivel: 0 };
 }
 // Una advertencia suele cubrir varias ciudades: se manda la mas grave una sola vez.

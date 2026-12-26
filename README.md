@@ -51,6 +51,8 @@ la imagen, y la coincidencia del área de tormenta subió de 0,50 a 0,62.
 cuando avisa una llegada en menos de 60 min acierta cerca del 70 % en toda la zona, con 5 a 10 min de error típico.
 Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima.
 
+**Tormenta o posible lluvia.** Solo se dice "Tormenta en" una ciudad si tiene encima la zona activa: rayos cerca o topes de −60 °C o menos. Si la cubre la parte exterior de la nube se dice "Posible lluvia", y si la zona activa va hacia ella, "Tormenta en camino" con la hora estimada. Niveles según el tope de la nube: débil (−52 °C), moderado (−58), fuerte (−65) y extremo (−73); los rayos a menos de 15 km lo suben.
+
 **Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si continúa, final después de 30 minutos sin tormenta y rayo a 5 km o menos del centro de la ciudad (la posición del satélite tiene varios kilómetros de error). Con horas de silencio solo pasan las tormentas fuertes y las advertencias del INAMHI.
 
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**

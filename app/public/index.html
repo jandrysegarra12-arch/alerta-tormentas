@@ -34,7 +34,7 @@
   <div id="control">
     <button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
     <div class="linea">
-      <div class="lectura"><output id="horaImg">--:--</output><span id="tipoImg"></span><span class="escala"><span>Débil</span><i></i><span>Severa</span></span></div>
+      <div class="lectura"><output id="horaImg">--:--</output><span id="tipoImg"></span><span class="escala"><span>Débil</span><i></i><span>Extremo</span></span></div>
       <input id="barra" type="range" min="0" max="120" value="60" aria-label="Hora">
     </div>
   </div>
@@ -48,7 +48,7 @@
   </section>
   <dl id="medidas" class="medidas"></dl>
   <section id="alerta" aria-live="polite">
-    <h2 id="titular">Leyendo el satélite</h2>
+    <div class="titulo"><h2 id="titular">Leyendo el satélite</h2><span id="grado" class="grado" hidden></span></div>
     <p id="detalle"></p>
     <p id="revision" hidden></p>
     <dl id="datos" class="datos"></dl>

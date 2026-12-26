@@ -33,7 +33,10 @@ self.addEventListener("notificationclick", (e) => {
     if (q.pregunta) await caches.open("tocada").then((c) => c.put("/tocada", new Response(JSON.stringify({ k: q.pregunta, t: Date.now() })))).catch(() => {});
     for (const c of await self.clients.matchAll({ type: "window" })) {
       c.postMessage({ abrir: q.lugar, pregunta: q.pregunta, tocada: true });
-      return c.focus();
+      const v = await c.focus().catch(() => c);
+      // el iPhone puede tener en memoria una pagina vieja o dormida: para la pregunta se carga de nuevo
+      if (q.pregunta) await (v || c).navigate(url).catch(() => {});
+      return;
     }
     return self.clients.openWindow(url);
   })());

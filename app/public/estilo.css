@@ -3,6 +3,7 @@
 @font-face { font-family: Barlow; font-weight: 600; src: url(/fuentes/barlow-latin-600-normal.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(/fuentes/barlow-condensed-latin-600-normal.woff2) format("woff2"); font-display: swap; }
 :root {
+  --n1: #74bbe6; --n2: #1f66d0; --n3: #9a30ab; --n4: #ea3a50; /* niveles: los mismos colores de la nube */
   color-scheme: dark;
   --fondo: #0f1113; --alto: #1b1f22; --linea: #2b3034; --texto: #f2f3f1; --suave: #a3aaaf;
   --lluvia: #62a8dc; --alerta: #ff7f61; --vidrio: #0f1113e6;
@@ -49,7 +50,7 @@ header > * { pointer-events: auto; }
 #horaImg { font: 600 1.45rem/1 "Barlow Condensed", sans-serif; }
 #tipoImg { font-size: .86rem; color: var(--suave); white-space: nowrap; }
 .escala { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--suave); }
-.escala i { width: 58px; height: 7px; border-radius: 2px; background: linear-gradient(90deg, #b4d2e6, #5496ce, #265eb0, #303e92, #604698, #a880be); }
+.escala i { width: 58px; height: 7px; border-radius: 2px; background: linear-gradient(90deg, var(--n1) 25%, var(--n2) 25% 50%, var(--n3) 50% 75%, var(--n4) 75%); }
 input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 24px; background: none; display: block; }
 input[type="range"]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, #f2f3f1 var(--corte, 50%), #7a8186 var(--corte, 50%)); }
 input[type="range"]::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, #f2f3f1 var(--corte, 50%), #7a8186 var(--corte, 50%)); }
@@ -71,6 +72,10 @@ dd { font-weight: 600; font-size: 1.05rem; line-height: 1.3; }
 #alerta { padding: 16px 0 18px; border-bottom: 1px solid var(--linea); }
 h2 { font-size: 1.32rem; font-weight: 600; line-height: 1.2; }
 .activa h2 { color: var(--alerta); }
+.titulo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.grado { display: inline-flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 600; white-space: nowrap; }
+.grado[hidden] { display: none; }
+.grado i { display: flex; gap: 3px; } .grado i b { width: 13px; height: 13px; border-radius: 3px; background: #3a4146; }
 #detalle { margin-top: 2px; color: var(--suave); }
 .datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; margin-top: 14px; }
 #btnInforme { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 46px; margin-top: 18px; border: 1px solid #4a5257; background: none; border-radius: 8px; font-weight: 600; }

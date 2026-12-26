@@ -327,22 +327,31 @@ function proximaLluvia(p) {
   return `${dia}${tramo(x)}`.replace(/^./, (c) => c.toUpperCase());
 }
 
+// nivel de la tormenta sobre la ciudad, con los colores de la nube en el mapa
+const GRADOS = ["Sin actividad", "Débil", "Moderado", "Fuerte", "Extremo"];
+function pintarGrado(g) {
+  $("grado").hidden = g == null;
+  if (g != null) $("grado").innerHTML = `<i aria-hidden="true">${[1, 2, 3, 4].map((n) => `<b${n <= g ? ` style="background:var(--n${n})"` : ""}></b>`).join("")}</i>${g ? "Nivel " + GRADOS[g].toLowerCase() : GRADOS[0]}`;
+}
+
 // los mismos datos sirven para el panel y para el informe en video
 function resumen(k) {
   const e = estado.lugares[k], p = estado.pronostico?.[k], base = Date.parse(estado.hora), f = [], alerta = e.tipo !== "nada";
   const mov = e.vel == null ? null : e.vel < 5 ? "Estacionaria" : `${e.vel} km/h ${ABREV[e.rumbo]}`;
   const inten = e.mmh >= 0.5 ? fuerza(e.mmh) : null;
+  const ext = e.clase === "exterior";
   if (e.tipo === "aqui") {
+    if (ext && e.activa) f.push(["Llegada de la tormenta", hhmm(base + e.activa * MIN)]);
     const de = Date.parse(estado.avisos?.[k]?.desde || "");
-    if (e.eta === 0 && de) f.push(["Inicio", hhmm(Math.round(de / (10 * MIN)) * 10 * MIN)]);
+    if (e.eta === 0 && de) f.push([ext ? "Bajo la nube desde" : "Inicio", hhmm(Math.round(de / (10 * MIN)) * 10 * MIN)]);
     if (e.eta === 0) f.push(["Fin estimado", e.brote || !e.dura ? "Sin definir" : e.dura_min ? `> ${hhmm(base + 120 * MIN)}` : hhmm(base + Math.max(e.dura, 20) * MIN)]);
     if (e.eta === 0 && e.dura && !e.brote) f.push(["Duración restante", e.dura_min ? "Más de 2 h" : e.dura <= 20 ? "Menos de 30 min" : minutos(e.dura)]);
-    if (inten) f.push(["Intensidad", inten]);
+    if (inten) f.push(["Lluvia estimada", inten]);
   } else if (e.tipo === "viene") {
     f.push(["Llegada estimada", hhmm(base + e.eta * MIN)], ["Tiempo de llegada", minutos(Math.max(5, Math.round((base + e.eta * MIN - Date.now()) / MIN / 5) * 5))]);
     if (e.dura && !e.brote) f.push(["Duración", e.dura_min ? "Más de 2 h" : minutos(e.dura)]);
     f.push(["Distancia", `${e.dist} km ${ABREV[e.donde] || ""}`]);
-    if (inten) f.push(["Intensidad", inten]);
+    if (inten) f.push(["Lluvia estimada", inten]);
   } else {
     const l = proximaLluvia(p), en = l?.startsWith("Desde ahora");
     f.push(en ? ["Lluvia prevista", l.replace("Desde ahora hasta las", "Hasta")] : ["Próxima lluvia", l || "Sin lluvia en 7 días"]);
@@ -353,7 +362,7 @@ function resumen(k) {
   if (alerta && e.tend != null) f.push(["Tendencia", e.tend > 0 ? "En aumento" : e.tend < 0 ? "Debilitándose" : "Estable"]);
   const a = estado.aeropuertos?.[k];
   if (a && Date.now() - Date.parse(a.hora) < 90 * MIN) f.push([`Aeropuerto, ${hhmm(a.hora)}`, a.texto]);
-  return { titulo: e.titulo, texto: e.texto, alerta, filas: f };
+  return { titulo: e.titulo, texto: e.texto, alerta, grado: e.grado, ext, filas: f };
 }
 
 // rayos a menos de 30 km de la ciudad, contados cada 10 minutos
@@ -413,19 +422,24 @@ const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), 
   pintarGente();
   // si se le pregunto hace poco y no ha respondido, la pregunta sale al abrir la app, entre por donde entre
   if (p && p.t * 1000 > (+leer("pregVista") || 0) && !preguntando()) hojaPregunta(p.lugar);
-}).catch(() => {});
+  leerGente.fallas = 0;
+}).catch(() => {
+  // al despertar el telefono la red puede tardar: se reintenta dos veces
+  if ((leerGente.fallas = (leerGente.fallas || 0) + 1) <= 2) setTimeout(leerGente, 2500);
+});
 // se abre al tocar la notificacion que pregunta
 const preguntando = () => !$("velo").hidden && !!$("hResp");
 function hojaPregunta(k) {
   if (!LUGARES[k]) return;
   if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">Omitir</button><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
     try { await reportar(k, +b.dataset.v, "aviso"); $("hEst").textContent = "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
     catch (x) { $("hEst").textContent = "No se registró: " + x.message; l.forEach((x) => (x.disabled = false)); b.removeAttribute("aria-pressed"); }
   };
+  $("hOmitir").onclick = cerrar;
   $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
 }
 
@@ -502,12 +516,12 @@ function pintarPanel() {
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
   $("revision").hidden = viejo || !rv;
   if (rv) $("revision").innerHTML = `<b>Revisión con IA, ${hhmm(rv.hora)}</b>${esc(rv.texto)}`;
-  if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; }
+  if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; pintarGrado(null); }
   else {
     const r = resumen(lugar);
-    $("alerta").className = r.alerta ? "activa" : "";
+    $("alerta").className = r.alerta ? "activa" : ""; pintarGrado(r.grado);
     $("titular").textContent = r.titulo;
-    $("detalle").textContent = r.alerta ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
+    $("detalle").textContent = r.alerta && !r.ext ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
     // con la ubicacion activa tambien se dice a que distancia de la persona cayo
     const y = rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
     if (i >= 0) r.filas[i][0] = `Rayo más cercano a ${LUGARES[lugar][0]}`;
@@ -520,7 +534,7 @@ function pintarPanel() {
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
   const ya = horaPron(p);
   $("grados").innerHTML = `${Math.round(p.temp)}<sup>°C</sup>`;
-  $("cielo").textContent = `${e.tipo === "aqui" && e.eta === 0 && !viejo ? "Tormenta" : NOMBRE[cual(p.horas[ya], p.prob[ya], p.nubes[ya], ya % 24)]} · Máx. ${p.dias[0].tmax}° Mín. ${p.dias[0].tmin}°`;
+  $("cielo").textContent = `${e.tipo === "aqui" && e.eta === 0 && !viejo && e.clase !== "exterior" ? "Tormenta" : NOMBRE[cual(p.horas[ya], p.prob[ya], p.nubes[ya], ya % 24)]} · Máx. ${p.dias[0].tmax}° Mín. ${p.dias[0].tmin}°`;
   $("medidas").innerHTML = [["Sensación", `${Math.round(p.sens)} °C`], ["Humedad", `${p.hum} %`], ["Viento", `${Math.round(p.viento)} km/h`], ["Lluvia hoy", `${p.dias[0].prob} %`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
   const l = proximaLluvia(p), v = p.ventanas.find((q) => q.fin > ya), finV = v && p.ventanas.reduce((a, q) => (q.ini === a ? q.fin : a), v.fin), falta = v ? p.horas.slice(Math.max(ya, v.ini), v.ini <= ya ? finV : v.fin).reduce((a, b) => a + b, 0) : 0;
   $("fraseHoy").textContent = l ? `Lluvia prevista: ${l.charAt(0).toLowerCase() + l.slice(1)}, ${falta < 1 ? "menos de 1" : Math.round(falta)} mm` : "Sin lluvia prevista";
@@ -528,7 +542,7 @@ function pintarPanel() {
   let c = "";
   for (let h = ya; h < Math.min(ya + 24, p.horas.length); h++) {
     const m = p.horas[h];
-    c += `<div class="hora"><span>${h === ya ? "Ahora" : dosCifras(h)}</span>${icono(h === ya && e.tipo === "aqui" && e.eta === 0 && !viejo ? "tormenta" : cual(m, p.prob[h], p.nubes[h], h % 24))}<b>${p.temps[h]}°</b><div class="col"><i style="height:${(m / mx) * 100}%"></i></div><span class="mm">${m >= 0.1 ? m.toLocaleString("es-EC") : ""}</span><span class="pr">${p.prob[h]}%</span></div>`;
+    c += `<div class="hora"><span>${h === ya ? "Ahora" : dosCifras(h)}</span>${icono(h === ya && e.tipo === "aqui" && e.eta === 0 && !viejo && e.clase !== "exterior" ? "tormenta" : cual(m, p.prob[h], p.nubes[h], h % 24))}<b>${p.temps[h]}°</b><div class="col"><i style="height:${(m / mx) * 100}%"></i></div><span class="mm">${m >= 0.1 ? m.toLocaleString("es-EC") : ""}</span><span class="pr">${p.prob[h]}%</span></div>`;
   }
   $("horas").innerHTML = c;
   const mo = Object.entries(p.modelos || {}).map(([n, d]) => [n, d[0]]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]), mm = Math.max(1, ...mo.map((x) => x[1]));
@@ -855,7 +869,8 @@ async function versionNueva() {
   const h = await huella();
   if (h && version0 && h !== version0 && !andando && $("velo").hidden) location.reload();
 }
-document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(true); versionNueva(); entrar(false); preguntaTocada(); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
+addEventListener("pageshow", (e) => { if (e.persisted) { leerGente(); preguntaTocada(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(true); versionNueva(); entrar(false); preguntaTocada(); setTimeout(preguntaTocada, 1500); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
 const preguntan = new URLSearchParams(location.search).get("pregunta");
 entrar(!!pedido);
 if (pedido) history.replaceState(null, "", "/");
