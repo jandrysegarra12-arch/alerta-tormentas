@@ -1,0 +1,26 @@
+name: Vigilante de tormentas
+on:
+  workflow_dispatch: # lo arranca Cloudflare cada 10 minutos
+  schedule:
+    - cron: "8-59/10 * * * *" # respaldo: GitHub puede retrasarlo
+permissions:
+  contents: read
+concurrency:
+  group: vigia
+  cancel-in-progress: false
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: vigia/requirements.txt
+      - run: pip install -q -r vigia/requirements.txt
+      - run: python vigia/vigia.py
+        env:
+          APP_URL: https://alerta-tormentas.eloro-ec.workers.dev
+          CLAVE_VIGIA: ${{ secrets.CLAVE_VIGIA }}

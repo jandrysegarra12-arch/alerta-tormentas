@@ -1,0 +1,10 @@
+{
+  "name": "alerta-tormentas",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "kv_namespaces": [{ "binding": "DATOS" }],
+  "triggers": { "crons": ["3-59/10 * * * *"] },
+  "vars": { "ORIGEN": "https://alerta-tormentas.eloro-ec.workers.dev" },
+  "observability": { "enabled": true }
+}

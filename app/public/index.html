@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es-EC">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alerta Tormentas El Oro</title>
+<meta name="description" content="Satélite en vivo, rayos, milímetros de lluvia y avisos de tormenta para El Oro.">
+<meta name="theme-color" content="#0f1722">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tormentas">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icono-180.png">
+<link rel="icon" href="/icono-192.png">
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body data-nivel="0">
+<div id="mapa" aria-label="Mapa satelital"></div>
+
+<header>
+  <label class="ciudad"><span class="oculto">Ciudad</span><select id="lugar"></select></label>
+  <button id="btnAvisos" class="redondo" aria-label="Configurar avisos">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+    <i id="punto" hidden></i>
+  </button>
+</header>
+
+<main id="panel">
+  <button id="asa" aria-label="Ampliar o reducir el panel"><span></span></button>
+  <section class="veredicto" aria-live="polite">
+    <h1 id="titular">Leyendo el satélite…</h1>
+    <p id="detalle"></p>
+  </section>
+  <dl class="datos" id="datos"></dl>
+
+  <section class="tiempo">
+    <button id="play" aria-label="Reproducir animación"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+    <div class="linea">
+      <input id="barra" type="range" min="0" max="0" value="0" aria-label="Hora de la imagen">
+      <div class="marcas"><span id="horaImg"></span><span id="tipoImg"></span></div>
+    </div>
+  </section>
+
+  <section class="lluvia">
+    <h2>¿Cuánto va a llover?</h2>
+    <div id="dias"></div>
+    <div id="horas" role="img"></div>
+    <p class="nota" id="notaLluvia"></p>
+  </section>
+
+  <section class="leyenda">
+    <h2>Qué significan los colores</h2>
+    <div class="escala"></div>
+    <div class="escalaTxt"><span>Nube baja<br>−15 °C</span><span>Nube alta<br>−42 °C</span><span>Tormenta<br>−62 °C</span><span>Muy fuerte<br>−80 °C</span></div>
+    <p class="nota">El color es la temperatura del tope de la nube: más fría significa más alta y con más fuerza. Los puntos amarillos son rayos de los últimos 12 minutos. La línea punteada es hacia dónde iría cada tormenta si mantiene su rumbo.</p>
+  </section>
+  <p class="nota pie">Versión beta. Datos: GOES-19 (NOAA) y Open-Meteo. Es una ayuda: ante una emergencia, sigue al INAMHI y al ECU 911.<br><span id="frescura"></span></p>
+</main>
+
+<div class="velo" id="velo" hidden>
+  <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hojaTitulo">
+    <div id="hojaCuerpo"></div>
+  </div>
+</div>
+<div id="banner" role="alert" hidden></div>
+
+<script src="/leaflet/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

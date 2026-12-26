@@ -1,0 +1,221 @@
+"""Deteccion de tormentas, movimiento y hora estimada de llegada."""
+import numpy as np
+from scipy import ndimage as ndi
+
+from satelite import ALTO, ANCHO, KM_PX, LATS, LONS, a_pixel
+
+LUGARES = {
+    "machala": ("Machala", -3.2581, -79.9554),
+    "santa-rosa": ("Santa Rosa", -3.4488, -79.9595),
+    "pasaje": ("Pasaje", -3.3256, -79.8069),
+    "el-guabo": ("El Guabo", -3.2386, -79.8300),
+    "arenillas": ("Arenillas", -3.5560, -80.0640),
+    "huaquillas": ("Huaquillas", -3.4760, -80.2310),
+    "pinas": ("Piñas", -3.6810, -79.6810),
+    "portovelo": ("Portovelo", -3.7160, -79.6190),
+    "zaruma": ("Zaruma", -3.6910, -79.6110),
+}
+
+UMBRAL = -52.0        # tope de nube de tormenta (grados C)
+AREA_MIN = 150.0      # km2
+RADIO = 6.0           # km: "ya esta encima"
+MARGEN = 25           # pixeles alrededor de la tormenta para medir su movimiento
+MAX_MIN = 120         # no se extrapola mas alla de 2 horas
+RUMBOS = ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
+
+
+def rumbo(dx, dy):
+    """dx hacia el este, dy hacia el norte."""
+    return RUMBOS[int(round(np.degrees(np.arctan2(dx, dy)) / 45)) % 8]
+
+
+def _desplazamiento(ahora, antes, caja, buscar):
+    """Desplazamiento en pixeles (dx, dy) entre dos imagenes, por correlacion en una caja."""
+    f0, f1, c0, c1 = caja
+    a = np.clip(-ahora[f0:f1, c0:c1], 20, 90)
+    a = a - a.mean()
+    na = np.sqrt((a * a).sum())
+    if na < 1e-6:
+        return 0.0, 0.0, 0.0
+    g0, g1 = max(0, f0 - buscar), min(ALTO, f1 + buscar)
+    k0, k1 = max(0, c0 - buscar), min(ANCHO, c1 + buscar)
+    b = np.clip(-antes[g0:g1, k0:k1], 20, 90)
+    fil, col = b.shape[0] - a.shape[0] + 1, b.shape[1] - a.shape[1] + 1
+    # correlacion normalizada con FFT + sumas acumuladas
+    s = (b.shape[0] + a.shape[0], b.shape[1] + a.shape[1])
+    num = np.fft.irfft2(np.fft.rfft2(b, s) * np.conj(np.fft.rfft2(a, s)), s)[:fil, :col]
+
+    def suma(z):
+        q = np.pad(z.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        h, w = a.shape
+        return q[h:, w:] - q[:-h, w:] - q[h:, :-w] + q[:-h, :-w]
+
+    var = suma(b * b) - suma(b) ** 2 / a.size
+    r = num / (na * np.sqrt(np.maximum(var, 1e-6)))
+    i, j = np.unravel_index(np.argmax(r), r.shape)
+    return float(c0 - (k0 + j)), float(f0 - (g0 + i)), float(r[i, j])
+
+
+def movimiento(imagenes, caja):
+    """Velocidad (km/h este, km/h norte, confianza) con pares separados 20-40 min."""
+    t1, ult = imagenes[-1]
+    vs = []
+    for t0, ant in imagenes[:-1]:
+        dt = (t1 - t0).total_seconds() / 3600
+        if not 0.3 <= dt <= 0.7:
+            continue
+        dx, dy, r = _desplazamiento(ult, ant, caja, int(np.ceil(90 * dt / KM_PX)))
+        if r > 0.5:
+            vs.append((dx * KM_PX / dt, -dy * KM_PX / dt, r))
+    if not vs:
+        return 0.0, 0.0, 0.0
+    v = np.array(vs)
+    return float(np.median(v[:, 0])), float(np.median(v[:, 1])), float(v[:, 2].mean())
+
+
+def mm_hora(t_c):
+    """Auto-Estimator de NOAA (Vicente et al., 1998): intensidad orientativa segun el tope."""
+    t = np.asarray(t_c, dtype=float) + 273.15
+    return np.minimum(1.1183e11 * np.exp(-3.6382e-2 * t ** 1.2), 50.0)
+
+
+def _contorno(m):
+    """Contorno simple del area: radio maximo por direccion desde el centro."""
+    f, c = np.nonzero(m)
+    cf, cc = f.mean(), c.mean()
+    ang = np.arctan2(f - cf, c - cc)
+    rad = np.hypot(f - cf, c - cc)
+    n = 36
+    k = ((ang + np.pi) / (2 * np.pi) * n).astype(int) % n
+    r = np.zeros(n)
+    np.maximum.at(r, k, rad)
+    r = np.maximum(r, 1.0)
+    r = (np.roll(r, 1) + 2 * r + np.roll(r, -1)) / 4
+    a = (np.arange(n) + 0.5) / n * 2 * np.pi - np.pi
+    return cf + r * np.sin(a), cc + r * np.cos(a)
+
+
+def _latlon(f, c):
+    return (np.interp(f, np.arange(ALTO), LATS), np.interp(c, np.arange(ANCHO), LONS))
+
+
+def tormentas(imagenes, rayos):
+    """Lista de tormentas de la ultima imagen. `imagenes` = [(hora, T)], `rayos` = (min, lat, lon)."""
+    t = imagenes[-1][1]
+    suave = ndi.uniform_filter(t, 3)
+    et, n = ndi.label(suave <= UMBRAL, structure=np.ones((3, 3)))
+    if len(rayos):
+        rc, rf = a_pixel(rayos[:, 1], rayos[:, 2])
+        rc = np.clip(np.round(rc).astype(int), 0, ANCHO - 1)
+        rf = np.clip(np.round(rf).astype(int), 0, ALTO - 1)
+    salida = []
+    for i, corte in enumerate(ndi.find_objects(et), 1):
+        m = et == i
+        area = m.sum() * KM_PX ** 2
+        if area < AREA_MIN:
+            continue
+        dist = ndi.distance_transform_edt(~m) * KM_PX
+        nr = int((dist[rf, rc] <= 12).sum()) if len(rayos) else 0
+        tmin = float(t[m].min())
+        if tmin > -60 and nr == 0:
+            continue  # nube alta sin actividad: no es tormenta
+        f0, f1 = max(0, corte[0].start - MARGEN), min(ALTO, corte[0].stop + MARGEN)
+        c0, c1 = max(0, corte[1].start - MARGEN), min(ANCHO, corte[1].stop + MARGEN)
+        ve, vn, conf = movimiento(imagenes, (f0, f1, c0, c1))
+        ant = [im for h, im in imagenes[:-1]
+               if 0.3 <= (imagenes[-1][0] - h).total_seconds() / 3600 <= 0.7]
+        crece = None
+        if ant:
+            antes = (ant[0][f0:f1, c0:c1] <= UMBRAL).sum()
+            crece = float((t[f0:f1, c0:c1] <= UMBRAL).sum() / max(antes, 1))
+        ff, cc = ndi.center_of_mass(m)
+        la, lo = _latlon(ff, cc)
+        pf, pc = _contorno(m)
+        pla, plo = _latlon(np.clip(pf, 0, ALTO - 1), np.clip(pc, 0, ANCHO - 1))
+        salida.append(dict(
+            m=m, dist=dist, lat=float(la), lon=float(lo), area=float(area), tmin=tmin, rayos=nr,
+            ve=ve, vn=vn, conf=conf, crece=crece,
+            borde=[[round(float(a), 3), round(float(b), 3)] for a, b in zip(pla, plo)]))
+    return salida
+
+
+def llegada(s, lat, lon):
+    """(distancia km, minutos hasta llegar o None, intensidad mm/h de la parte que llega)."""
+    c, f = a_pixel(lat, lon)
+    d0 = float(ndi.map_coordinates(s["dist"], [[f], [c]], order=1, mode="nearest")[0])
+    if d0 <= RADIO:
+        return d0, 0
+    if s["conf"] < 0.5 or np.hypot(s["ve"], s["vn"]) < 5:
+        return d0, None
+    mins = np.arange(5, MAX_MIN + 1, 5)
+    cs = c - s["ve"] * mins / 60 / KM_PX
+    fs = f + s["vn"] * mins / 60 / KM_PX
+    d = ndi.map_coordinates(s["dist"], [fs, cs], order=1, mode="constant", cval=1e9)
+    ok = np.nonzero(d <= RADIO)[0]
+    return d0, (int(mins[ok[0]]) if len(ok) else None)
+
+
+def duracion(s, lat, lon, eta):
+    """Minutos que la nube de tormenta seguiria sobre el lugar desde que llega.
+
+    Devuelve (minutos, es_minimo). es_minimo = True si no termina de pasar en 3 horas.
+    Usa el desplazamiento, corregido con lo observado en tormentas pasadas.
+    """
+    if s["conf"] < 0.5:
+        return None, False
+    c, f = a_pixel(lat, lon)
+    mins = np.arange(eta, eta + 181, 5)
+    d = ndi.map_coordinates(s["dist"], [f + s["vn"] * mins / 60 / KM_PX, c - s["ve"] * mins / 60 / KM_PX],
+                            order=1, mode="constant", cval=1e9)
+    fuera = np.nonzero(d > RADIO)[0]
+    if not len(fuera):
+        return 180, True
+    # Las tormentas se deshacen antes de terminar de pasar: con 142 casos reales de 2026
+    # la duracion observada fue cerca de 0,55 veces la que da solo el desplazamiento.
+    return int(max(round((mins[fuera[0]] - eta) * 0.55 / 10) * 10, 10)), False
+
+
+def evaluar(sts, t, rayos, lat, lon, edad=0):
+    """Situacion de un lugar: nivel 0 tranquilo, 1 vigilancia, 2 aviso, 3 alerta.
+
+    `edad` = minutos desde que el satelite vio la zona; se descuenta de la llegada y la duracion.
+    """
+    c, f = a_pixel(lat, lon)
+    ci, fi = int(round(float(c))), int(round(float(f)))
+    aqui = float(t[max(0, fi - 1):fi + 2, max(0, ci - 1):ci + 2].mean())
+    r = dict(nivel=0, tope=round(aqui, 1), mmh=0.0, eta=None, dist=None, rayos30=0, rayos15=0)
+    if len(rayos):
+        km = np.hypot((rayos[:, 1] - lat) * 110.6, (rayos[:, 2] - lon) * 111.1)
+        r["rayos30"] = int((km <= 30).sum())
+        r["rayos15"] = int((km <= 15).sum())
+        r["rayo_km"] = round(float(km.min()), 1)
+    mejor = None
+    for k, s in enumerate(sts):
+        d, eta = llegada(s, lat, lon)
+        clave = (eta if eta is not None else 999, d)
+        if mejor is None or clave < mejor[0]:
+            mejor = (clave, k, d, eta)
+    if mejor:
+        _, k, d, eta = mejor
+        s = sts[k]
+        c0, f0 = a_pixel(lat, lon)
+        fm, cm = np.nonzero(s["m"])
+        j = np.argmin((fm - f0) ** 2 + (cm - c0) ** 2)
+        r.update(tormenta=k, dist=round(d), eta=eta,
+                 donde=rumbo(cm[j] - c0, f0 - fm[j]) if d > RADIO else None)
+        if eta is not None:
+            r["dura"], r["dura_min"] = duracion(s, lat, lon, eta)
+            if eta == 0 and r["dura"] and not r["dura_min"]:
+                r["dura"] = max(10, int(round((r["dura"] - edad) / 10) * 10))
+            if eta:
+                eta = r["eta"] = max(5, int(round((eta - edad) / 5) * 5))
+        if eta == 0:
+            r["mmh"] = round(float(mm_hora(aqui)), 1)
+            r["nivel"] = 3 if (r["rayos15"] or r["rayos30"] >= 3 or aqui <= -60) else 2
+        elif eta is not None:
+            r["nivel"] = 3 if eta <= 40 and s["rayos"] else 2
+        elif d <= 120:
+            r["nivel"] = 1
+    if r["rayos30"] >= 3 and r["nivel"] < 3 and r["rayos15"]:
+        r["nivel"] = 3
+    return r

@@ -1,0 +1,166 @@
+// Servidor de Alerta Tormentas (Cloudflare Workers): guarda el estado, los celulares
+// suscritos y envia las notificaciones Web Push (RFC 8291 y RFC 8292).
+
+const LUGARES = ["machala", "santa-rosa", "pasaje", "el-guabo", "arenillas", "huaquillas", "pinas", "portovelo", "zaruma"];
+// Solo se envia a los servicios oficiales de Apple, Google, Mozilla y Microsoft.
+const SERVICIOS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
+
+const te = new TextEncoder();
+const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const unir = (...p) => {
+  const r = new Uint8Array(p.reduce((n, x) => n + x.length, 0));
+  let i = 0;
+  for (const x of p) { r.set(x, i); i += x.length; }
+  return r;
+};
+const json = (d, estado = 200, extra = {}) =>
+  new Response(JSON.stringify(d), { status: estado, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+
+async function hkdf(sal, ikm, info, n) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: sal, info }, k, n * 8));
+}
+
+export async function cifrar(texto, p256dh, auth) {
+  const suPub = deB64(p256dh);
+  const par = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const miPub = new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey));
+  const clave = await crypto.subtle.importKey("raw", suPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const comun = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: clave }, par.privateKey, 256));
+  const ikm = await hkdf(deB64(auth), comun, unir(te.encode("WebPush: info\0"), suPub, miPub), 32);
+  const sal = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(sal, ikm, te.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(sal, ikm, te.encode("Content-Encoding: nonce\0"), 12);
+  const k = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const cuerpo = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, k, unir(te.encode(texto), new Uint8Array([2]))));
+  return unir(sal, new Uint8Array([0, 0, 16, 0, miPub.length]), miPub, cuerpo);
+}
+
+async function firma(env, destino) {
+  const jwk = JSON.parse(env.VAPID_PRIVADA);
+  const k = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const cab = b64u(te.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const dat = b64u(te.encode(JSON.stringify({ aud: new URL(destino).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: env.ORIGEN })));
+  const f = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, k, te.encode(`${cab}.${dat}`));
+  return `vapid t=${cab}.${dat}.${b64u(f)}, k=${publica(jwk)}`;
+}
+const publica = (jwk) => b64u(unir(new Uint8Array([4]), deB64(jwk.x), deB64(jwk.y)));
+
+async function empujar(env, id, aviso) {
+  const s = await env.DATOS.get(id, "json");
+  if (!s) return "no existe";
+  const r = await fetch(s.endpoint, {
+    method: "POST",
+    headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "2400", Urgency: "high", Authorization: await firma(env, s.endpoint) },
+    body: await cifrar(JSON.stringify(aviso), s.p256dh, s.auth),
+  });
+  if (r.status === 404 || r.status === 410) { await env.DATOS.delete(id); return "caducado"; }
+  return r.ok ? "ok" : `error ${r.status}: ${(await r.text()).slice(0, 120)}`;
+}
+
+const idDe = async (endpoint) => "sub:" + b64u(await crypto.subtle.digest("SHA-256", te.encode(endpoint))).slice(0, 32);
+
+function endpointValido(e) {
+  try {
+    const u = new URL(e);
+    return u.protocol === "https:" && SERVICIOS.some((r) => r.test(u.hostname));
+  } catch { return false; }
+}
+
+async function avisoActual(env, lugar, prueba) {
+  const e = await env.DATOS.get("estado", "json");
+  const l = e?.lugares?.[lugar];
+  const viejo = !e || Date.now() - Date.parse(e.hora) > 45 * 60000;
+  if (!l || viejo) return { titulo: "✅ Avisos activados", texto: "Te avisaré cuando se acerque una tormenta.", lugar, nivel: 0 };
+  return { titulo: l.titulo, texto: l.texto + (prueba ? "" : " (Avisos activados ✅)"), lugar, nivel: l.nivel };
+}
+
+async function cuerpoJson(req, max = 4000) {
+  const t = await req.text();
+  if (t.length > max) throw new Error("muy grande");
+  return JSON.parse(t);
+}
+
+async function autorizado(req, env) {
+  const a = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(req.headers.get("Authorization") || "")));
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode("Bearer " + env.CLAVE_VIGIA)));
+  let d = 0;
+  for (let i = 0; i < 32; i++) d |= a[i] ^ b[i];
+  return !!env.CLAVE_VIGIA && d === 0;
+}
+
+async function rutas(req, env) {
+  const { pathname: r } = new URL(req.url);
+  if (req.method === "GET") {
+    if (r === "/api/clave") return json({ clave: publica(JSON.parse(env.VAPID_PRIVADA)) });
+    if (r === "/api/estado") {
+      const t = await env.DATOS.get("estado");
+      return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
+    }
+    const c = r.match(/^\/api\/cuadro\/(\d{12})\.png$/);
+    if (c) {
+      const im = await env.DATOS.get("cuadro:" + c[1], "arrayBuffer");
+      return im ? new Response(im, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400, immutable" } }) : json({ error: "no existe" }, 404);
+    }
+  }
+  if (r.startsWith("/api/vigia/")) {
+    if (!(await autorizado(req, env))) return json({ error: "no autorizado" }, 401);
+    if (r.endsWith("/estado")) return json(await env.DATOS.get("estado", "json"));
+    if (r.endsWith("/suscriptores")) {
+      const todos = [];
+      let cursor;
+      do {
+        const p = await env.DATOS.list({ prefix: "sub:", cursor });
+        todos.push(...p.keys.map((k) => ({ id: k.name, ...k.metadata })));
+        cursor = p.list_complete ? null : p.cursor;
+      } while (cursor);
+      return json(todos);
+    }
+    if (req.method !== "POST") return json({ error: "metodo" }, 405);
+    if (r.endsWith("/publicar")) {
+      const d = await cuerpoJson(req, 8e6);
+      for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("cuadro:" + k, deB64(v), { expirationTtl: 14400 });
+      await env.DATOS.put("estado", JSON.stringify(d.estado));
+      return json({ ok: true });
+    }
+    if (r.endsWith("/enviar")) {
+      const lote = (await cuerpoJson(req, 2e4)).slice(0, 5);
+      return json(await Promise.all(lote.map((x) => empujar(env, x.id, x.aviso).catch((e) => "error " + e.message))));
+    }
+  }
+  if (req.method === "POST") {
+    const d = await cuerpoJson(req);
+    if (r === "/api/suscribir") {
+      const s = d.sub;
+      if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !LUGARES.includes(d.lugar)) return json({ error: "datos no válidos" }, 400);
+      if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
+      const id = await idDe(s.endpoint);
+      const nuevo = !(await env.DATOS.get(id));
+      await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth }),
+        { metadata: { lugar: d.lugar, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen } });
+      const envio = nuevo ? await empujar(env, id, await avisoActual(env, d.lugar, false)) : "guardado";
+      return json({ ok: true, envio });
+    }
+    if (!endpointValido(d.endpoint)) return json({ error: "datos no válidos" }, 400);
+    const id = await idDe(d.endpoint);
+    if (r === "/api/probar") return json({ envio: await empujar(env, id, await avisoActual(env, LUGARES.includes(d.lugar) ? d.lugar : "machala", true)) });
+    if (r === "/api/baja") { await env.DATOS.delete(id); return json({ ok: true }); }
+  }
+  return json({ error: "no existe" }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    try { return await rutas(req, env); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
+  },
+  // Cada 10 minutos arranca el vigilante en GitHub (si ya esta configurado).
+  async scheduled(_, env) {
+    if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return;
+    const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/vigia.yml/dispatches`, {
+      method: "POST", body: JSON.stringify({ ref: "main" }),
+      headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "alerta-tormentas" },
+    });
+    if (!r.ok) console.error("github", r.status, await r.text());
+  },
+};
