@@ -265,15 +265,19 @@ function pintarHora() {
 let gente = {}, mio = {};
 const yo = () => { let q = leer("yo"); if (!q) { q = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 24); guardar("yo", q); } return q; };
 function pintarGente() {
-  const g = gente[lugar], m = mio[lugar];
+  // solo con la tormenta encima, y una vez por tormenta
+  const g = gente[lugar], e = estado?.lugares?.[lugar], de = Date.parse(estado?.avisos?.[lugar]?.desde || 0);
+  const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
+  $("secGente").hidden = !encima || ya;
+  if (!encima || ya) return;
   $("prGente").textContent = `¿Está lloviendo en ${LUGARES[lugar][0]}?`;
-  $("respuestas").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(!!m && Date.now() - m.t < 15 * MIN && m.v === +b.dataset.v)));
   $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta corrige la estimación.";
 }
 async function reportar(k, v, origen = "app") {
   const r = await mandar("/api/reporte", { lugar: k, v, yo: yo(), origen });
-  mio[k] = { v, t: Date.now() }; if (r.gente) gente[k] = r.gente;
-  if (k === lugar) pintarGente();
+  if (r.gente) gente[k] = r.gente;
+  if (k === lugar) $("txGente").textContent = "Registrado. Gracias.";
+  setTimeout(() => { mio[k] = Date.now(); pintarGente(); }, 1500);
 }
 $("respuestas").onclick = async (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -281,7 +285,10 @@ $("respuestas").onclick = async (e) => {
   try { await reportar(lugar, +b.dataset.v); } catch (x) { $("txGente").textContent = "No se registró: " + x.message; }
   l.forEach((x) => (x.disabled = false));
 };
-const leerGente = () => fetch("/api/gente").then((r) => r.json()).then((g) => { gente = g; pintarGente(); }).catch(() => {});
+const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), fetch(`/api/mio?yo=${yo()}`).then((r) => r.json())]).then(([g, m]) => {
+  gente = g; for (const k in m) mio[k] = Math.max(mio[k] || 0, m[k] * 1000);
+  pintarGente();
+}).catch(() => {});
 // se abre al tocar la notificacion que pregunta
 function hojaPregunta(k) {
   if (!LUGARES[k]) return;
@@ -550,7 +557,7 @@ function hojaActivar(elegidas) {
     <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Rayo cercano<small>A 5 km o menos del centro de la ciudad</small></span><input type="checkbox" id="hRay"${leer("rayo") === "0" ? "" : " checked"}></label>
-    <label class="campo"><span>Preguntarme si está lloviendo<small>Solo si hay una nube de tormenta. Corrige la estimación</small></span><input type="checkbox" id="hPre"${leer("preguntas") === "0" ? "" : " checked"}></label>
+    <label class="campo"><span>Preguntarme si está lloviendo<small>Una vez por tormenta, cuando está sobre tu ciudad</small></span><input type="checkbox" id="hPre"${leer("preguntas") === "0" ? "" : " checked"}></label>
     <div class="campo" id="cCasa"><span>Vivo en<small>La pregunta es sobre esta ciudad</small></span><span class="horas2"><select id="hCasa" aria-label="Ciudad donde vivo">${Object.entries(LUGARES).map(([k, v]) => `<option value="${k}"${k === gustos().casa ? " selected" : ""}>${v[0]}</option>`).join("")}</select></span></div>
     <label class="campo"><span>Horas de silencio<small>Solo pasan tormentas fuertes y advertencias del INAMHI</small></span><input type="checkbox" id="hSil"${silencio() ? " checked" : ""}></label>
     <div class="campo" id="cSil"><span>De noche</span><span class="horas2"><select id="hS1" aria-label="Desde">${[19, 20, 21, 22, 23, 0].map((h) => `<option value="${h}"${h === (silencio() || [22])[0] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select>a<select id="hS2" aria-label="Hasta">${[5, 6, 7, 8].map((h) => `<option value="${h}"${h === (silencio() || [0, 6])[1] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select></span></div>

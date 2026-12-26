@@ -329,13 +329,12 @@ def decidir_avisos(estado, previo, ahora):
             if k not in con_aviso:  # si sale el de tormenta, ese ya dice a cuantos km cayo
                 envios.append(dict(tipo="rayo", lugar=k, nivel=2, km=e["rayo_km"], titulo=f"Rayo a {max(1, round(e['rayo_km']))} km de {LUGARES[k][0]}",
                                    texto="Registrado por satélite en los últimos minutos. Conviene quedarse bajo techo, lejos de árboles y estructuras metálicas."))
-        # se pregunta de dia, cuando hay nube de tormenta o lluvia probable, y diez minutos despues del aviso como minimo
-        dia = f"{local:%Y-%m-%d}"
-        hechas = q.get("preg_n", 0) if q.get("preg_dia") == dia else 0
-        duda = (e["nivel"] >= 2 and e.get("eta") == 0) or (e.get("h60") or [0])[0] >= 100 * ajuste.LLUEVE / 2
-        if duda and 6 <= local.hour < 22 and hechas < 3 and k not in con_aviso and lejos(q.get("preg"), 180):
-            q.update(preg=ahora.isoformat(timespec="seconds"), preg_dia=dia, preg_n=hechas + 1)
-            envios.append(dict(tipo="pregunta", lugar=k, nivel=0, titulo=f"¿Está lloviendo en {LUGARES[k][0]}?", texto="Toca para responder. Tu respuesta corrige la estimación."))
+        # se pregunta una sola vez por tormenta, de dia, cuando ya esta encima y diez minutos despues del aviso como minimo
+        de = mem[k].get("desde")
+        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and 6 <= local.hour < 22 and k not in con_aviso:
+            q["preg_de"] = de
+            envios.append(dict(tipo="pregunta", lugar=k, nivel=0, desde=int(datetime.fromisoformat(de).timestamp()),
+                               titulo=f"¿Está lloviendo en {LUGARES[k][0]}?", texto="Toca para responder. Tu respuesta corrige la estimación."))
         otros[k] = q
     estado["otros"] = otros
     vistas = dict((previo or {}).get("inamhi_avisadas") or {})

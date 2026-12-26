@@ -180,6 +180,12 @@ async function contar(env) {
   return r;
 }
 
+// ciudades sobre las que ya respondio esta persona en las ultimas 12 horas: {ciudad: segundos}
+async function respondidas(env, yo) {
+  const q = await env.REPORTES.prepare("SELECT lugar, MAX(t) t FROM reportes WHERE t > ? AND quien = ? GROUP BY lugar").bind(Math.floor(Date.now() / 1000) - 43200, yo).all();
+  return Object.fromEntries(q.results.map((x) => [x.lugar, x.t]));
+}
+
 async function rutas(req, env) {
   const { pathname: r } = new URL(req.url);
   if (req.method === "GET") {
@@ -188,6 +194,7 @@ async function rutas(req, env) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
+    if (r === "/api/mio") return json(await respondidas(env, new URL(req.url).searchParams.get("yo") || ""));
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
     const c = r.match(/^\/api\/cuadro\/(\d{12})(?:p([1-6]))?\.webp$/);
     if (c) {
@@ -235,7 +242,11 @@ async function rutas(req, env) {
       const d = await cuerpoJson(req, 4e4);
       const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
         fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}) };
-      return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, hacer[x.tipo]).catch((e) => "error " + e.message))));
+      // a quien ya respondio durante esta tormenta no se le vuelve a preguntar
+      const ya = {};
+      for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta") ya[x.id] = await respondidas(env, persona(x.id));
+      const preguntar = hacer.pregunta;
+      return json(await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message))));
     }
   }
   if (req.method === "POST") {
