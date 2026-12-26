@@ -433,7 +433,7 @@ def para(u, envios, hora):
         l.append("tormenta")
     if hay("inamhi"):
         l.append("inamhi")
-    if hay("inunda", lambda e: e["nivel"] >= minimo):
+    if hay("inunda", lambda e: e["nivel"] >= (3 if callado else 2)):  # "solo tormentas fuertes" no lo filtra: es otra escala
         l.append("inunda")
     if u.get("resumen") and hora == min(max(s[1] if s else 6, 6), 8) and hay("resumen"):
         l.append("resumen")
