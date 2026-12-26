@@ -97,6 +97,8 @@ def mensaje(nombre, e):
     dur = " Está creciendo rápido." if e.get("brote") else ("" if not d else " Podría durar más de 3 h." if e.get("dura_min")
            else " Podría terminar en menos de 30 min." if d <= 20 and e["eta"] == 0 else f" Duraría aprox. {dura_txt(d)}.")
     ray = f" {e['rayos30']} rayo{'s' if e['rayos30'] > 1 else ''} a menos de 30 km." if e["rayos30"] else ""
+    if e.get("resto"):
+        return f"🌥️ Resto de nube sobre {nombre}", "Sin rayos cerca. Puede quedar llovizna o nada."
     if e["eta"] == 0:
         t = f"⛈️ Tormenta en curso en {nombre}" if e["nivel"] == 3 else f"🌧️ Nube de tormenta sobre {nombre}"
         return t, (ray + dur).strip() or "Toca para ver el satélite."
@@ -125,7 +127,7 @@ def analizar(ahora, con_pronostico=None):
     edad = max(0, (ahora - imgs[-1][0]).total_seconds() / 60 - 5)
     lugares = {}
     for k, (n, la, lo) in LUGARES.items():
-        e = evaluar(sts, imgs[-1][1], rayos, la, lo, edad)
+        e = evaluar(sts, imgs[-1][1], rayos, la, lo, edad, ok > 0.6 * max(total, 1))
         s = sts[e["tormenta"]] if "tormenta" in e else None
         # nube chica que crece de golpe: su velocidad y su final no son confiables
         e["brote"] = bool(s and s["crece"] and s["crece"] > 2 and s["area"] < 1500)

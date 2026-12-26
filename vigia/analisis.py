@@ -175,7 +175,7 @@ def duracion(s, lat, lon, eta):
     return int(max(round((mins[fuera[0]] - eta) * 0.55 / 10) * 10, 10)), False
 
 
-def evaluar(sts, t, rayos, lat, lon, edad=0):
+def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
     """Situacion de un lugar: nivel 0 tranquilo, 1 vigilancia, 2 aviso, 3 alerta.
 
     `edad` = minutos desde que el satelite vio la zona; se descuenta de la llegada y la duracion.
@@ -212,6 +212,9 @@ def evaluar(sts, t, rayos, lat, lon, edad=0):
         if eta == 0:
             r["mmh"] = round(float(mm_hora(aqui)), 1)
             r["nivel"] = 3 if (r["rayos15"] or r["rayos30"] >= 3 or aqui <= -60) else 2
+            if rayos_ok and r["rayos30"] == 0 and aqui > UMBRAL:
+                # solo el borde de la nube y sin rayos: resto de tormenta, no lluvia fuerte
+                r.update(nivel=1, resto=True, mmh=0.0, dura=None)
         elif eta is not None:
             r["nivel"] = 3 if eta <= 40 and s["rayos"] else 2
         elif d <= 120:
