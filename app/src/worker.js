@@ -220,10 +220,24 @@ async function opinar(req, env) {
   return json({ ok: true });
 }
 
-// El panel se abre con una llave que solo recibe el celular del dueño (guardado en KV como "dueno").
+// El panel se abre con una llave que solo recibe el celular del dueño (guardado en KV como "dueno" y "duenos").
 async function llavePanel(env, dueno) {
   const k = await crypto.subtle.importKey("raw", te.encode(env.CLAVE_VIGIA), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64u(await crypto.subtle.sign("HMAC", k, te.encode("panel:" + dueno)));
+}
+// Equipos del dueño (celular y computadora): reciben la llave al activar los avisos.
+const equiposDueno = async (env) => (await env.DATOS.get("duenos", "json")) || [];
+// Si el dueño reinstala la app recupera el panel con su codigo personal (en KV se guarda solo la huella del codigo).
+async function recuperarPanel(req, env) {
+  const d = await cuerpoJson(req, 2000), hoy = diaEC();
+  const mal = await env.REPORTES.prepare("SELECT n FROM conteo WHERE dia = ? AND clave = 'codigo:mal'").bind(hoy).first("n");
+  if (mal >= 20) return json({ error: "demasiados intentos, prueba mañana" }, 429);
+  const huella = await env.DATOS.get("codigo"), limpio = String(d.codigo || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+  if (!huella || !(await iguales(huella, await llavePanel(env, "codigo:" + limpio)))) { await sumar(env, [["codigo:mal", 1]]); return json({ error: "código incorrecto" }, 403); }
+  // el equipo queda anotado como del dueño; los que ya tenia siguen entrando
+  const id = endpointValido(d.endpoint) && (await idDe(d.endpoint)), l = await equiposDueno(env);
+  if (id && !l.includes(id) && (await env.DATOS.get(id))) await env.DATOS.put("duenos", JSON.stringify([id, ...l].slice(0, 6)));
+  return json({ panel: await llavePanel(env, await env.DATOS.get("dueno")) });
 }
 // cuentan los celulares que ya eligieron su ciudad; en iPhone eso solo pasa con la app instalada, asi no se repite la misma persona
 const REAL = "equipo != 'Computadora' AND lugares != ''";
@@ -231,6 +245,9 @@ async function panel(req, env) {
   const dueno = await env.DATOS.get("dueno");
   if (!dueno || !env.CLAVE_VIGIA || !(await iguales(req.headers.get("Authorization") || "", "Bearer " + (await llavePanel(env, dueno))))) return json({ error: "no autorizado" }, 401);
   const hoy = diaEC(), ya = Math.floor(Date.now() / 1000), q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
+  // las entradas del propio dueño, hechas antes de tener el panel, no cuentan
+  const propio = req.headers.get("X-Dispositivo") || "";
+  if (ID.test(propio)) await q("DELETE FROM visitas WHERE quien = ?", propio).run();
   const [dias, sumas, todos, nuevos, equipos, curiosos, notas, prom, coment, cont, horas, rep, dec] = (await env.REPORTES.batch([
     q(`SELECT dia, COUNT(*) n, SUM(veces) v FROM visitas WHERE dia > ? AND ${REAL} GROUP BY dia`, hoy - 14),
     q(`SELECT COUNT(DISTINCT CASE WHEN dia = ?1 THEN quien END) hoy, COUNT(DISTINCT CASE WHEN dia > ?1 - 7 THEN quien END) semana, COUNT(DISTINCT quien) mes FROM visitas WHERE dia > ?1 - 30 AND ${REAL}`, hoy),
@@ -362,6 +379,7 @@ async function rutas(req, env) {
     if (r === "/api/reporte") return reportar(req, env);
     if (r === "/api/visita") return visita(req, env);
     if (r === "/api/opinion") return opinar(req, env);
+    if (r === "/api/dueno") return recuperarPanel(req, env);
     const d = await cuerpoJson(req);
     if (r === "/api/suscribir") {
       const s = d.sub, sigue = [...new Set(d.lugares)].filter((k) => LUGARES.includes(k)).slice(0, 4);
@@ -373,7 +391,7 @@ async function rutas(req, env) {
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
       const envio = nuevo ? await empujar(env, id, await avisoActual(env)) : "guardado";
-      return json({ ok: true, envio, yo: persona(id), ...((await env.DATOS.get("dueno")) === id && { panel: await llavePanel(env, id) }) });
+      return json({ ok: true, envio, yo: persona(id), ...((await equiposDueno(env)).includes(id) && { panel: await llavePanel(env, await env.DATOS.get("dueno")) }) });
     }
     if (!endpointValido(d.endpoint)) return json({ error: "datos no válidos" }, 400);
     const id = await idDe(d.endpoint);

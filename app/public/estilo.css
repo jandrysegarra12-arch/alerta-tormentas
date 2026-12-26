@@ -160,7 +160,7 @@ footer { margin-top: 26px; text-align: center; font-size: .74rem; color: #6d757a
 .estrellas svg { width: 40px; fill: none; stroke: #79838a; stroke-width: 1.4; stroke-linejoin: round; }
 .estrellas .si svg { fill: #f5b83d; stroke: #f5b83d; }
 .comentario { display: block; color: var(--suave); font-size: .9rem; }
-.comentario textarea { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; font-size: 1rem; color: var(--texto); background: var(--fondo); border: 1px solid #4a5257; border-radius: 7px; resize: vertical; }
+.comentario textarea, .comentario input { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; font-size: 1rem; color: var(--texto); background: var(--fondo); border: 1px solid #4a5257; border-radius: 7px; resize: vertical; }
 .hoja .datos small { display: block; color: var(--suave); font-size: .82rem; }
 .leyenda { margin-top: 18px; font-size: .92rem; }
 .barras.dias { height: 84px; margin-top: 8px; border-color: #454c51; }

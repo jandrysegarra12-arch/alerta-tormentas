@@ -658,6 +658,23 @@ function avisoBreve(t) { $("banner").textContent = t; $("banner").hidden = false
 /* ---------- entradas, calificacion y panel del dueño ---------- */
 const dispositivo = () => { let q = leer("dispositivo"); if (!q) { q = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join(""); guardar("dispositivo", q); } return q; };
 const equipo = esIOS ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Computadora";
+// cinco toques en el pie piden el codigo del dueño: sirve para recuperar el panel al reinstalar la app
+let toques = [];
+document.querySelector("footer").onclick = () => {
+  toques = [...toques.filter((t) => Date.now() - t < 3000), Date.now()];
+  if (toques.length < 5) return;
+  toques = [];
+  hoja(`<h2 id="hojaTitulo">Acceso al panel</h2><label class="comentario">Código<input id="hCod" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><button class="principal" id="hOk">Entrar</button><button class="segundo" id="hNo">Cancelar</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  $("hNo").onclick = cerrar;
+  $("hOk").onclick = async () => {
+    $("hEst").textContent = "Un momento…";
+    try {
+      const s = await Promise.race([navigator.serviceWorker?.ready.then((r) => r.pushManager?.getSubscription()), new Promise((b) => setTimeout(b, 3000))]).catch(() => null);
+      const r = await mandar("/api/dueno", { codigo: $("hCod").value, endpoint: s?.endpoint });
+      guardar("panel", r.panel); verPanel(); cerrar(); $("btnPanel").click();
+    } catch (x) { $("hEst").textContent = x.message.replace(/^./, (c) => c.toUpperCase()); }
+  };
+};
 const verPanel = () => { $("btnPanel").hidden = !leer("panel"); };
 // solo se envian las ciudades que la persona eligio, no la que sale por defecto
 const registrar = (extra) => { if (!leer("panel")) mandar("/api/visita", { id: dispositivo(), equipo, instalada, lugares: leer("lugares") ? mias : [], v: 2, ...extra }).catch(() => {}); };
@@ -831,7 +848,7 @@ async function suscribir() {
   const r = await mandar("/api/suscribir", { sub: s.toJSON(), lugares: mias, minimo: +(leer("minimo") || 2), resumen: leer("resumen") !== "0", ...gustos() });
   if (r.yo) guardar("yo", r.yo);
   if (r.panel) { guardar("panel", r.panel); verPanel(); }
-  guardar("suscrito", "1"); guardar("version", "4"); marcarPunto();
+  guardar("suscrito", "1"); guardar("version", "5"); marcarPunto();
   return r;
 }
 const marcarPunto = () => { $("punto").hidden = !!leer("suscrito"); };
@@ -858,13 +875,16 @@ if ("serviceWorker" in navigator) {
   });
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
-if (activos() && leer("version") !== "4") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
+if (activos() && leer("version") !== "5") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000);
+// en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
+let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });
+setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > 3 * MIN) versionNueva(); }, 10 * MIN);
 // al volver a la app se comprueba si hay una version nueva y se carga sola
 const huella = () => fetch("/app.js", { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag")).catch(() => null);
 let version0 = null, revisadaV = Date.now(); huella().then((h) => (version0 = h));
 async function versionNueva() {
-  if (Date.now() - revisadaV < 5 * MIN) return;
+  if (Date.now() - revisadaV < MIN) return;
   revisadaV = Date.now();
   const h = await huella();
   if (h && version0 && h !== version0 && !andando && $("velo").hidden) location.reload();

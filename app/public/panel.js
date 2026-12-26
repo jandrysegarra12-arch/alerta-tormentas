@@ -1,7 +1,7 @@
 "use strict";
 /* Panel del dueño: se carga solo en su celular y pide los datos con la llave guardada ahi. */
 async function abrirPanel() {
-  const r = await fetch("/api/panel", { headers: { Authorization: "Bearer " + leer("panel") } });
+  const r = await fetch("/api/panel", { headers: { Authorization: "Bearer " + leer("panel"), "X-Dispositivo": dispositivo() } });
   if (r.status === 401) { guardar("panel", ""); verPanel(); throw new Error("este dispositivo ya no tiene acceso"); }
   if (!r.ok) throw new Error("sin conexión");
   const d = await r.json(), num = (v) => Math.round(v || 0).toLocaleString("es-EC");
@@ -19,8 +19,8 @@ async function abrirPanel() {
   const total = enviados.reduce((s, x) => s + x[1], 0), s = d.sistema, min = s && Math.round((Date.now() - Date.parse(s.hora)) / MIN);
   const QUE = { no_llueve: "Quitó la tormenta", llueve: "Confirmó la lluvia", mantener: "No cambió nada" };
 
-  hoja(`<h2 id="hojaTitulo">Panel</h2><p>El servidor entrega estos datos solo a tu celular. Quien abra el mismo enlace no ve este botón ni puede pedirlos.</p>
-    <h3>Personas</h3><p>Celulares que ya eligieron su ciudad, sin contar el tuyo.</p>
+  hoja(`<h2 id="hojaTitulo">Panel</h2><p>El servidor entrega estos datos solo a tus equipos. Quien abra el mismo enlace no ve este botón ni puede pedirlos.</p>
+    <h3>Personas</h3><p>Celulares que ya eligieron su ciudad, sin contar los tuyos.</p>
     <dl class="datos">${dato("Hoy", num(p.hoy), p.nuevasHoy ? `${num(p.nuevasHoy)} por primera vez` : "")}${dato("Últimos 7 días", num(p.semana), p.nuevasSemana ? `${num(p.nuevasSemana)} por primera vez` : "")}${dato("Últimos 30 días", num(p.mes))}${dato("Desde el inicio", num(p.total))}${dato("Entradas hoy", num(dias[13].v))}${dato("Hora con más uso", horas ? `${horas[0]}:00` : "Sin dato")}</dl>${p.soloMiraron ? `<p class="leyenda">Otros ${num(p.soloMiraron)} abrieron el enlace sin instalarla o sin elegir ciudad.</p>` : ""}
     <p class="leyenda" id="pDia">Personas por día, 14 días</p>
     <div class="barras dias">${dias.map((x, i) => `<button data-i="${i}" aria-label="${corta(x.f)}: ${x.n} personas, ${x.v} entradas"><i style="height:${x.n ? Math.max(4, (x.n / mx) * 100) : 0}%"></i></button>`).join("")}</div><div class="eje"><span>${corta(dias[0].f)}</span><span>Máximo ${num(mx === 1 && !dias.some((x) => x.n) ? 0 : mx)}</span><span>Hoy</span></div>
