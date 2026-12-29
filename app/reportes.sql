@@ -36,3 +36,14 @@ CREATE TABLE IF NOT EXISTS calles (
 );
 CREATE INDEX IF NOT EXISTS calles_hora ON calles (t);
 CREATE INDEX IF NOT EXISTS calles_quien ON calles (quien);
+-- "Ya bajo el agua": una respuesta por persona y calle. Se borra a los dos dias.
+CREATE TABLE IF NOT EXISTS bajadas (calle TEXT NOT NULL, quien TEXT NOT NULL, ip TEXT, t INTEGER NOT NULL, PRIMARY KEY (calle, quien)) WITHOUT ROWID;
+-- Calles que ya se avisaron, para no repetir, y avisos que faltan por salir.
+CREATE TABLE IF NOT EXISTS anuncios (calle TEXT PRIMARY KEY, t INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cola (id TEXT PRIMARY KEY, t INTEGER NOT NULL, d TEXT NOT NULL) WITHOUT ROWID;
+-- Historial de inundaciones: dia y calle, sin datos de las personas. No se borra.
+CREATE TABLE IF NOT EXISTS historial (
+  dia TEXT NOT NULL, calle TEXT NOT NULL, origen TEXT NOT NULL, -- gente o prensa
+  n INTEGER NOT NULL, h INTEGER NOT NULL, mm REAL,              -- personas, altura del agua y lluvia estimada en 12 horas
+  PRIMARY KEY (dia, calle, origen)
+) WITHOUT ROWID;

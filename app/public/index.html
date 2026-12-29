@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/icono-180.png">
 <link rel="icon" href="/icono-192.png">
 <link rel="preload" href="/fuentes/barlow-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/api/estado" as="fetch" crossorigin>
 <link rel="stylesheet" href="/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="/estilo.css">
 </head>
@@ -110,6 +111,12 @@
       <p id="inFrase"></p>
       <div id="inDias"></div>
     </section>
+    <section id="secSitios">
+      <h3>Mis lugares</h3>
+      <p id="txSitio" class="suave">Guarda tu casa, trabajo o universidad para saber si se inunda una calle cerca. Se guardan solo en este dispositivo.</p>
+      <div id="inSitios"></div>
+      <button id="btnSitio" class="medio">Agregar lugar</button>
+    </section>
     <section id="secCalles">
       <h3>Reportes de la gente</h3>
       <p id="inGente"></p>
@@ -122,6 +129,7 @@
       <p id="inPrensa"></p>
       <ul id="inFuentes"></ul>
       <button id="btnCalles">Ver calles en el mapa</button>
+      <button id="btnHistorial" class="medio">Historial de inundaciones</button>
     </section>
   </div>
 

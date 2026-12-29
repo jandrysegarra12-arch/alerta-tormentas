@@ -15,7 +15,7 @@ async function abrirPanel() {
   const p = d.personas, por = Object.fromEntries(d.dias.map((x) => [x.dia, x])), dias = Array.from({ length: 14 }, (_, i) => { const n = d.hoy - 13 + i; return { f: new Date(n * 86400000), n: por[n]?.n || 0, v: por[n]?.v || 0 }; });
   const corta = (f) => f.toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "UTC" }), mx = Math.max(1, ...dias.map((x) => x.n));
   const horas = Object.entries(d.horas).sort((a, b) => b[1] - a[1])[0];
-  const enviados = Object.entries({ tormenta: "Tormenta", fin: "Fin de tormenta", rayo: "Rayo cercano", pregunta: "Pregunta de lluvia", inamhi: "INAMHI", inunda: "Riesgo de inundación", gente: "Lluvia confirmada", resumen: "Resumen de la mañana" }).map(([k, n]) => [n, c("aviso:" + k)]).filter((x) => x[1]);
+  const enviados = Object.entries({ tormenta: "Tormenta", fin: "Fin de tormenta", rayo: "Rayo cercano", pregunta: "Pregunta de lluvia", inamhi: "INAMHI", inunda: "Riesgo de inundación", gente: "Lluvia confirmada", calle: "Calle inundada", resumen: "Resumen de la mañana" }).map(([k, n]) => [n, c("aviso:" + k)]).filter((x) => x[1]);
   const total = enviados.reduce((s, x) => s + x[1], 0), s = d.sistema, min = s && Math.round((Date.now() - Date.parse(s.hora)) / MIN);
   const QUE = { no_llueve: "Quitó la tormenta", llueve: "Confirmó la lluvia", mantener: "No cambió nada" };
 
@@ -36,7 +36,7 @@ async function abrirPanel() {
     <h3>Reportes de lluvia, 7 días</h3>
     <dl class="datos">${dato("Respuestas", num(d.reportes.n))}${dato("Personas", num(d.reportes.g))}${dato("Dijeron que sí", num(d.reportes.si))}</dl>
     <h3>Calles inundadas, 24 horas</h3>
-    ${d.calles.length ? `<ul class="coment" id="pCalles">${d.calles.map((x) => `<li><small>${cuando(x.t)} · ${x.estado ? (x.seguro ? "Publicada" : "Se muestra con dos personas") : "Rechazada por la IA"}</small><b>${esc(x.calle.replace(/-/g, " "))}</b>, ${ALTURAS[x.h].toLowerCase()}. ${esc(x.nota || "")}${x.con ? `<img class="foto" src="/api/foto/${x.id}.jpg" alt="Foto enviada" loading="lazy">` : ""}<div class="dos"><button data-id="${x.id}">Borrar</button><button data-id="${x.id}" data-b="1">Borrar y bloquear</button></div></li>`).join("")}</ul>` : "<p>Sin reportes.</p>"}
+    ${d.calles.length ? `<ul class="coment" id="pCalles">${d.calles.map((x) => `<li><small>${cuando(x.t)} · ${x.estado === 5 ? "Ya bajó el agua" : x.estado ? (x.seguro ? "Publicada" : "Se muestra con dos personas") : "Rechazada por la IA"}</small><b>${esc(x.lugar)}</b>, ${ALTURAS[x.h].toLowerCase()}. ${esc(x.nota || "")}${x.con ? `<img class="foto" src="/api/foto/${x.id}.jpg" alt="Foto enviada" loading="lazy">` : ""}<div class="dos"><button data-id="${x.id}">Borrar</button><button data-id="${x.id}" data-b="1">Borrar y bloquear</button></div></li>`).join("")}</ul>` : "<p>Sin reportes.</p>"}
     <h3>Revisiones de la IA</h3>
     <dl class="datos">${dato("Hoy", num(c("ia:revisiones", "hoy")))}${dato("Últimos 7 días", num(c("ia:revisiones")), c("ia:fallos") ? `${num(c("ia:fallos"))} fallaron` : "")}${dato("Cuota gratis de hoy", `${Math.min(100, Math.round(c("ia:neuronas", "hoy") / 100))} %`)}</dl>
     ${d.decisiones.length ? `<ul class="coment">${d.decisiones.map((x) => `<li><small>${esc(nombre(x.lugar))} · ${cuando(x.t)} · ${x.si} de ${x.n} dijeron que llueve</small><b>${QUE[x.decision] || ""} (seguridad ${x.confianza} %)</b> ${esc(x.texto)}<details><summary>Cómo lo pensó</summary>${esc(x.analisis || "")}</details></li>`).join("")}</ul>` : "<p>Aún no ha hecho falta ninguna.</p>"}

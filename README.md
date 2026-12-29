@@ -40,11 +40,16 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Marea:** tabla oficial del INOCAR para Puerto Bolívar. Se informa cuando coincide con la lluvia, pero no sube el nivel, porque en esos nueve casos no mejoró el resultado.
 - **Calles inundadas:** el vigía busca noticias de las últimas 24 horas en medios conocidos (Bing Noticias y titulares de Google Noticias) y una IA extrae las calles y barrios. Solo se aceptan lugares de la lista que aparecen escritos en la noticia. Se muestran aparte de los reportes de la gente.
 - **Zonas que más se inundan** (`app/public/inundables.json`): 45 calles y barrios nombrados en noticias de 2024 y 2026, con sus fechas. Cuatro no tienen ubicación en OpenStreetMap y aparecen solo en la lista.
-- **Reportes de la gente:** cada persona envía el suyo desde el celular, con la calle, la altura del agua y una foto tomada en el momento. Se muestran durante 3 horas.
+- **Reportes de la gente:** cada persona envía el suyo desde el celular, con el tramo de calle, la altura del agua y una foto tomada en el momento. Solo se puede si está cerca (300 m, o 600 m del centro de un barrio), con la ubicación activada. Se muestran durante 3 horas.
   - Un modelo de visión (Gemma 4 en Cloudflare Workers AI) revisa la foto antes de publicarla. Rechaza calles secas, mojadas o con charcos, ríos, mar, capturas de pantalla e imágenes con texto añadido. Si no responde, no se publica nada.
-  - Se publica con una sola persona si está a menos de 1 km de la calle y hubo señales de lluvia en Machala en las últimas 8 horas. Si no, hacen falta dos personas desde redes distintas.
+  - Se muestra con una sola persona si hubo señales de lluvia en Machala en las últimas 8 horas. Si no, hacen falta dos personas desde redes distintas.
   - Un reporte cada 15 minutos por persona y máximo 8 al día. Con tres fotos rechazadas no se puede reportar durante 24 horas.
   - **Prueba:** 57 fotos, 15 de calles inundadas y 42 que no debían pasar (entre ellas una captura, un rótulo de noticiero, la foto de un monitor y un texto con órdenes para la IA). Aceptó las 15 y ninguna de las otras. Las instrucciones se ajustaron con parte de esas mismas fotos, así que en la calle puede fallar más.
+- **Todas las calles** (`app/public/calles.json`): unos 2 500 tramos y 146 barrios de OpenStreetMap, armados con `python herramientas/calles.py`. Las calles largas se parten en tramos ("Las Palmeras, entre Pichincha y 25 de Junio") y las que no tienen nombre se ubican por la calle o el barrio más cercano. Si se vuelve a armar la lista hay que subir `TRAMOS_V` en `app.js`.
+- **Aviso de calle inundada:** sale cuando dos personas, desde dos redes distintas, reportan el mismo tramo con foto aceptada. Como mucho un aviso cada 20 minutos, con todas las calles nuevas juntas, y cada tramo una vez cada 6 horas. Respeta las horas de silencio y se puede apagar.
+- **Mis lugares:** hasta cinco puntos guardados solo en el dispositivo. El servidor manda el mismo aviso a todos y el teléfono comprueba si alguna calle queda a 400 m o menos de un lugar guardado.
+- **Ya bajó el agua:** quita la calle cuando lo confirman tres personas que están cerca, desde dos redes distintas como mínimo.
+- **Historial:** días y calles con inundación publicada por la prensa o confirmada por la gente, con la lluvia estimada (promedio de 8 modelos en 12 horas). Se puede descargar para Excel. No guarda datos de las personas.
 - **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia ni reporte, la app no sabe qué calle está inundada.
 
 ## Privacidad y consumo

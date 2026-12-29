@@ -5,6 +5,8 @@ const LUGARES = ["machala", "santa-rosa", "pasaje", "el-guabo", "arenillas", "hu
 // Solo se envia a los servicios oficiales de Apple, Google, Mozilla y Microsoft.
 const SERVICIOS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/];
 
+import TRAMOS from "./calles.json"; // id: [nombre, entre que calles, barrio, zona de la prensa]. Se arma con herramientas/calles.py
+
 const te = new TextEncoder();
 const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const deB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -272,7 +274,7 @@ async function panel(req, env) {
     q("SELECT clave, SUM(n) n FROM conteo WHERE dia > ? AND clave LIKE 'hora:%' GROUP BY clave", hoy - 14),
     q("SELECT COUNT(*) n, COUNT(DISTINCT quien) g, SUM(v > 0) si FROM reportes WHERE t > ? AND origen != 'aeropuerto'", ya - 7 * 86400),
     q("SELECT t, lugar, d FROM decisiones ORDER BY t DESC LIMIT 12"),
-    q("SELECT id, calle, t, h, estado, seguro, privado, nota, foto IS NOT NULL con FROM calles WHERE t > ? AND estado IN (0, 1) ORDER BY t DESC LIMIT 40", ya - 86400),
+    q("SELECT id, calle, t, h, estado, seguro, privado, nota, foto IS NOT NULL con FROM calles WHERE t > ? AND estado IN (0, 1, 5) ORDER BY t DESC LIMIT 40", ya - 86400),
   ])).map((x) => x.results);
   const subs = [];
   let cursor;
@@ -285,7 +287,7 @@ async function panel(req, env) {
     hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0, soloMiraron: curiosos[0].n }, equipos,
     nota: { ...prom[0], por: Object.fromEntries(notas.map((x) => [x.estrellas, x.n])), comentarios: coment },
     avisos: { activos: subs.length, viven, siguen }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
-    calles: inun, reportes: rep[0], decisiones: dec.map((x) => ({ t: x.t, lugar: x.lugar, ...JSON.parse(x.d) })),
+    calles: inun.map((x) => ({ ...x, lugar: [nombrar(x.calle).n, nombrar(x.calle).d].filter(Boolean).join(", ") })), reportes: rep[0], decisiones: dec.map((x) => ({ t: x.t, lugar: x.lugar, ...JSON.parse(x.d) })),
     sistema: e && { hora: e.hora, imagen: e.imagen, rayos: e.rayos_ok, inamhi: e.inamhi_ok, aeropuertos: Object.keys(e.aeropuertos || {}).length, pronostico: e.hora_pron, ajuste: e.ajuste },
   });
 }
@@ -309,8 +311,10 @@ async function pensar(req, env) {
 }
 
 /* ---------- calles inundadas: cada persona envia su reporte con una foto, que una IA revisa antes de que alguien la vea ---------- */
-const CALLES = new Set("marcel-laniado 10-de-agosto las-palmeras circunvalacion-sur circunvalacion-norte guayas rocafuerte ayacucho 9-de-mayo napoleon-mera vela santa-rosa-calle 25-de-junio-tarqui decima-norte onceava-norte octava-norte via-limon via-balosa las-katias leonor-aguilar los-vergeles cristo-del-consuelo 3-de-noviembre la-primavera nuevo-pilo costa-azul venezuela san-francisco los-algarrobos viviendas-populares urseza rayito-de-luz los-sauces las-crucitas santa-ines ciudad-verde oro-plaza unioro venecia el-cambio 24-de-mayo costa-verde 15-de-abril 9-de-octubre justicia-popular".split(" ")); // los mismos nombres de inundables.json
-const OJO = "@cf/google/gemma-4-26b-a4b-it", TOPE_FOTOS = 5500, DURA_CALLE = 3 * 3600;
+const hayCalle = (id) => typeof id === "string" && Object.hasOwn(TRAMOS, id);
+const nombrar = (id) => { const [n, x, b, de] = TRAMOS[id] || [id, "", "", ""]; return { n, d: [x, b].filter(Boolean).join(", "), de }; };
+const OJO = "@cf/google/gemma-4-26b-a4b-it", TOPE_FOTOS = 5500, DURA_CALLE = 3 * 3600, BAJARON = 3;
+const ALTURA = { 1: "hasta el tobillo", 2: "hasta la rodilla", 3: "sobre la rodilla" }, fechaEC = (t) => new Date((t - 18000) * 1000).toISOString().slice(0, 10);
 const GUIA_FOTO = `Revisas fotos que la gente envía para reportar calles inundadas en Machala, Ecuador. Algunas personas mandan bromas o fotos que no corresponden, y publicar un reporte falso es peor que rechazar uno verdadero. Mira la foto y responde en este orden.
 "veo": en una frase corta, qué hay en el suelo y qué toca el agua (bordillo, vereda, llantas, piernas, puertas).
 "agua": qué tapa el suelo de la calle.
@@ -363,17 +367,17 @@ export function peroFoto(j) {
   if (j.agua !== "cubre") return "la calle se ve mojada o con charcos, pero no inundada";
   return "";
 }
-// estado: 0 rechazada, 1 aceptada, 2 borrada por el dueño, 3 en revision, 4 persona bloqueada
-async function reportarCalle(req, env) {
+// estado: 0 rechazada, 1 aceptada, 2 borrada por el dueño, 3 en revision, 4 persona bloqueada, 5 ya bajo el agua
+async function reportarCalle(req, env, ctx) {
   const d = await cuerpoJson(req, 300000), ya = Math.floor(Date.now() / 1000), q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
-  if (!CALLES.has(d.calle) || ![1, 2, 3].includes(d.h) || !ID.test(d.yo || "") || typeof d.foto !== "string") return json({ error: "datos no válidos" }, 400);
-  if (d.cerca === false) return json({ error: "solo se puede reportar una calle si estás cerca" }, 403);
+  if (!hayCalle(d.calle) || ![1, 2, 3].includes(d.h) || !ID.test(d.yo || "") || typeof d.foto !== "string") return json({ error: "datos no válidos" }, 400);
+  if (d.cerca !== true) return json({ error: "solo se puede reportar una calle si estás cerca, con la ubicación activada" }, 403);
   let foto; try { foto = limpiarFoto(deB64(d.foto)); } catch {}
   if (!foto || foto.length < 3000) return json({ error: "la foto no se pudo leer" }, 400);
   if (!env.AI) return json({ error: "la revisión de fotos no está disponible" }, 503);
   const ip = await huellaIp(req, env);
   const [u, red, gasto] = (await env.REPORTES.batch([
-    q("SELECT MAX(estado = 4) bloq, MAX(CASE WHEN estado IN (1, 3) THEN t END) ult, MAX(CASE WHEN estado = 0 THEN t END) mal, SUM(estado = 0 AND t > ?2) malas, SUM(t > ?2) hoy FROM calles WHERE quien = ?1", d.yo, ya - 86400),
+    q("SELECT MAX(estado = 4) bloq, MAX(CASE WHEN estado IN (1, 3, 5) THEN t END) ult, MAX(CASE WHEN estado = 0 THEN t END) mal, SUM(estado = 0 AND t > ?2) malas, SUM(t > ?2) hoy FROM calles WHERE quien = ?1", d.yo, ya - 86400),
     q("SELECT COUNT(*) n, SUM(estado = 0) malas FROM calles WHERE ip = ? AND t > ? AND quien != ?", ip, ya - 86400, d.yo),
     q("SELECT n FROM conteo WHERE dia = ? AND clave = 'ia:neuronas'", diaEC()),
   ])).map((x) => x.results[0]);
@@ -386,7 +390,7 @@ async function reportarCalle(req, env) {
   if (gasto?.n >= TOPE_FOTOS) return no("por hoy ya no se pueden revisar más fotos");
   // se anota antes de revisarla: enviar dos a la vez no salta la espera
   const id = b64u(crypto.getRandomValues(new Uint8Array(16)));
-  const puesto = await q("INSERT INTO calles (id, calle, quien, ip, t, h, estado, seguro, privado) SELECT ?1, ?2, ?3, ?4, ?5, ?6, 3, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM calles WHERE quien = ?3 AND estado IN (1, 3) AND t > ?5 - ?7)", id, d.calle, d.yo, ip, ya, d.h, ESPERA).run();
+  const puesto = await q("INSERT INTO calles (id, calle, quien, ip, t, h, estado, seguro, privado) SELECT ?1, ?2, ?3, ?4, ?5, ?6, 3, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM calles WHERE quien = ?3 AND estado IN (1, 3, 5) AND t > ?5 - ?7)", id, d.calle, d.yo, ip, ya, d.h, ESPERA).run();
   if (!puesto.meta.changes) return no("ya hay un reporte tuyo en revisión");
   let j;
   try { j = await mirarFoto(env, btoa(Array.from(foto, (x) => String.fromCharCode(x)).join(""))); }
@@ -395,20 +399,100 @@ async function reportarCalle(req, env) {
   if (pero) { await q("UPDATE calles SET estado = 0, nota = ? WHERE id = ?", nota, id).run(); return json({ error: pero, rechazada: true }, 422); }
   // si la altura que dice la persona esta muy lejos de lo que se ve, vale la de la foto
   const ve = { tobillo: 1, rodilla: 2, alta: 3 }[j.altura], h = ve && Math.abs(ve - d.h) >= 2 ? ve : d.h;
-  // basta una persona si esta junto a la calle y ha llovido hace poco; si no, tiene que confirmarlo otra
-  const e = await env.DATOS.get("estado", "json"), seguro = d.cerca === true && ya - (e?.mojada || 0) < 8 * 3600 ? 1 : 0;
+  // siempre se reporta estando cerca. Basta una persona si ha llovido hace poco; si no, tiene que confirmarlo otra
+  const e = await env.DATOS.get("estado", "json"), seguro = ya - (e?.mojada || 0) < 8 * 3600 ? 1 : 0;
   await q("UPDATE calles SET estado = 1, h = ?, seguro = ?, privado = ?, nota = ?, foto = ? WHERE id = ?", h, seguro, j.privado ? 1 : 0, nota, j.privado ? null : foto, id).run();
-  const calles = await verCalles(env);
-  return json({ ok: true, visible: calles.some((x) => x.calle === d.calle), privado: !!j.privado, calles });
+  const calles = await verCalles(env), v = calles.find((x) => x.calle === d.calle);
+  if (v) await q("INSERT INTO historial (dia, calle, origen, n, h, mm) VALUES (?, ?, 'gente', ?, ?, ?) ON CONFLICT (dia, calle, origen) DO UPDATE SET n = MAX(n, excluded.n), h = MAX(h, excluded.h)",
+    fechaEC(ya), d.calle, v.n, v.h, e?.inundacion?.dias?.find((x) => x.fecha === fechaEC(ya))?.mm ?? null).run().catch((x) => console.error(x));
+  if (v?.conf) ctx.waitUntil(anunciar(env).catch((x) => console.error("anuncio", x)));
+  return json({ ok: true, visible: !!v, privado: !!j.privado, calles });
 }
-// calles con reportes aceptados en las ultimas tres horas
+// calles con reportes aceptados en las ultimas tres horas. conf: dos personas de redes distintas
 async function verCalles(env) {
   const ya = Math.floor(Date.now() / 1000), r = {};
-  const q = await env.REPORTES.prepare("SELECT id, calle, quien, ip, t, h, seguro, privado FROM calles WHERE estado = 1 AND t > ? ORDER BY t DESC LIMIT 300").bind(ya - DURA_CALLE).all();
-  for (const x of q.results) (r[x.calle] ||= []).push(x);
-  return Object.entries(r).map(([calle, l]) => ({ calle, l, n: new Set(l.map((x) => x.quien)).size, redes: new Set(l.map((x) => x.ip)).size }))
-    .filter((x) => x.l.some((y) => y.seguro) || (x.n >= 2 && x.redes >= 2))
-    .map(({ calle, l, n }) => ({ calle, n, t: l[0].t, h: l[0].h, fotos: l.filter((x) => !x.privado).slice(0, 4).map((x) => x.id) }));
+  const [q, b] = (await env.REPORTES.batch([
+    env.REPORTES.prepare("SELECT id, calle, quien, ip, t, h, seguro, privado FROM calles WHERE estado = 1 AND t > ? ORDER BY t DESC LIMIT 300").bind(ya - DURA_CALLE),
+    env.REPORTES.prepare("SELECT calle, t FROM bajadas WHERE t > ?").bind(ya - DURA_CALLE),
+  ])).map((x) => x.results);
+  for (const x of q) (r[x.calle] ||= []).push(x);
+  return Object.entries(r).map(([calle, l]) => { const n = new Set(l.map((x) => x.quien)).size; return { calle, l, n, conf: n >= 2 && new Set(l.map((x) => x.ip)).size >= 2 }; })
+    .filter((x) => x.conf || x.l.some((y) => y.seguro))
+    .map(({ calle, l, n, conf }) => ({ calle, calleN: nombrar(calle).n, d: nombrar(calle).d, n, gente: n, conf, t: l[0].t, h: l[0].h, bajo: b.filter((x) => x.calle === calle && x.t > l[0].t).length, fotos: l.filter((x) => !x.privado).slice(0, 4).map((x) => x.id) }));
+}
+// "Ya bajo el agua": la calle se quita cuando lo dicen tres personas que estan cerca, desde dos redes distintas como minimo
+async function yaBajo(req, env) {
+  const d = await cuerpoJson(req, 400), ya = Math.floor(Date.now() / 1000), q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
+  if (!hayCalle(d.calle) || !ID.test(d.yo || "")) return json({ error: "datos no válidos" }, 400);
+  if (d.cerca !== true) return json({ error: "solo se puede confirmar estando cerca de la calle" }, 403);
+  const v = (await verCalles(env)).find((x) => x.calle === d.calle);
+  if (!v) return json({ ok: true, quitada: true, calles: await verCalles(env) });
+  const ip = await huellaIp(req, env);
+  const [u, red] = (await env.REPORTES.batch([
+    q("SELECT MAX(estado = 4) bloq FROM calles WHERE quien = ?", d.yo),
+    q("SELECT SUM(quien = ?1) yo, COUNT(*) n FROM bajadas WHERE t > ?3 AND (quien = ?1 OR ip = ?2)", d.yo, ip, ya - 86400),
+  ])).map((x) => x.results);
+  if (u[0].bloq) return json({ error: "este dispositivo no puede enviar reportes" }, 429);
+  if (red[0].yo >= 10 || red[0].n >= 40) return json({ error: "hay demasiadas respuestas desde aquí por hoy" }, 429);
+  await q("INSERT OR REPLACE INTO bajadas (calle, quien, ip, t) VALUES (?, ?, ?, ?)", d.calle, d.yo, ip, Math.max(ya, v.t + 1)).run();
+  const c = await q("SELECT COUNT(DISTINCT quien) n, COUNT(DISTINCT ip) redes FROM bajadas WHERE calle = ? AND t > ?", d.calle, v.t).first();
+  const quitada = c.n >= BAJARON && c.redes >= 2;
+  if (quitada) await q("UPDATE calles SET estado = 5 WHERE calle = ? AND estado = 1", d.calle).run();
+  return json({ ok: true, quitada, calles: await verCalles(env) });
+}
+// Aviso de calles inundadas confirmadas. Como mucho uno cada veinte minutos: las que se confirman entre tanto van juntas en el siguiente.
+export function componerCalles(l) {
+  const donde = (x) => (x.d ? x.d[0].toUpperCase() + x.d.slice(1) + ". " : "");
+  if (l.length === 1) return { titulo: `Calle inundada: ${l[0].calleN}`, texto: `${donde(l[0])}Agua ${ALTURA[l[0].h]}, según ${l[0].gente} personas.` };
+  return { titulo: `${l.length} calles inundadas en Machala`, texto: l.slice(0, 4).map((x) => `${x.calleN}${x.d ? `, ${x.d}` : ""}: agua ${ALTURA[x.h]}`).join("\n") + (l.length > 4 ? `\nY ${l.length - 4} más.` : "") };
+}
+const enSilencio = (s, h) => !!s && (s[0] < s[1] ? s[0] <= h && h < s[1] : h >= s[0] || h < s[1]);
+async function anunciar(env) {
+  const ya = Math.floor(Date.now() / 1000), db = env.REPORTES, vistas = (await verCalles(env)).filter((x) => x.conf);
+  if (!vistas.length) return;
+  const dichas = new Set((await db.prepare("SELECT calle FROM anuncios WHERE t > ?").bind(ya - 6 * 3600).all()).results.map((x) => x.calle));
+  const l = vistas.filter((x) => !dichas.has(x.calle));
+  if (!l.length) return;
+  // si dos confirmaciones llegan a la vez, solo una consigue anotarse
+  const p = await db.prepare("INSERT INTO anuncios (calle, t) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM anuncios WHERE t > ?2 - 1200)").bind(l[0].calle, ya).run();
+  if (!p.meta.changes) return;
+  if (l.length > 1) await db.prepare("INSERT OR REPLACE INTO anuncios (calle, t) SELECT value, ? FROM json_each(?)").bind(ya, JSON.stringify(l.slice(1).map((x) => x.calle))).run();
+  const aviso = { ...componerCalles(l), nivel: 2, lugar: "machala", calles: l.slice(0, 12).map((x) => ({ id: x.calle, n: x.calleN, d: x.d, h: x.h })) };
+  // quien ya reporto esas calles no necesita que se las avisen
+  const q = await db.prepare("SELECT quien, COUNT(DISTINCT calle) n FROM calles WHERE estado = 1 AND t > ? AND calle IN (SELECT value FROM json_each(?)) GROUP BY quien").bind(ya - DURA_CALLE, JSON.stringify(l.map((x) => x.calle))).all();
+  const saben = new Set(q.results.filter((x) => x.n >= l.length).map((x) => x.quien)), hora = new Date((ya - 18000) * 1000).getUTCHours(), van = [];
+  let cursor;
+  do {
+    const k = await env.DATOS.list({ prefix: "sub:", cursor });
+    for (const { name, metadata: m = {} } of k.keys) if ((m.lugares || []).includes("machala") && m.calles !== false && !enSilencio(m.silencio, hora) && !saben.has(persona(name))) van.push(name);
+    cursor = k.list_complete ? null : k.cursor;
+  } while (cursor);
+  if (!van.length) return;
+  await db.prepare("INSERT OR REPLACE INTO cola (id, t, d) SELECT value, ?, ? FROM json_each(?)").bind(ya, JSON.stringify(aviso), JSON.stringify(van)).run();
+  await repartir(env);
+}
+// Cada llamada al servidor puede cifrar pocos avisos: se reparten de cinco en cinco. Lo que no alcance sale con la siguiente revision, a los diez minutos.
+async function repartir(env) {
+  const ya = Math.floor(Date.now() / 1000);
+  await env.REPORTES.prepare("DELETE FROM cola WHERE t < ?").bind(ya - 2400).run();
+  const { results: l } = await env.REPORTES.prepare("DELETE FROM cola WHERE id IN (SELECT id FROM cola ORDER BY t LIMIT 100) RETURNING id, d").all(), lotes = [];
+  const por = {};
+  for (const x of l) (por[x.d] ||= []).push(x.id);
+  for (const [d, ids] of Object.entries(por)) for (let i = 0; i < ids.length; i += 5) lotes.push({ aviso: JSON.parse(d), ids: ids.slice(i, i + 5) });
+  await Promise.all(lotes.map((x) => env.YO.fetch("https://interno/api/vigia/calles", { method: "POST", headers: { Authorization: "Bearer " + env.CLAVE_VIGIA }, body: JSON.stringify(x) }).then((r) => r.text()).catch((e) => console.error("reparto", e))));
+}
+// inundaciones guardadas: las que publica la prensa y las que confirma la gente. Sin datos de las personas.
+async function historial(env) {
+  const q = await env.REPORTES.prepare("SELECT dia, calle, origen, n, h, mm FROM historial ORDER BY dia DESC LIMIT 2000").all();
+  return q.results.map(({ n, ...x }) => ({ ...x, gente: n, ...nombrar(x.calle) }));
+}
+async function guardarHistorial(env, q) {
+  if (!q) return;
+  const hoy = fechaEC(Date.now() / 1000), mm = q.dias?.find((x) => x.fecha === hoy)?.mm;
+  const l = (q.noticias || []).flatMap((x) => x.lugares.filter(hayCalle).map((k) => [fechaEC(Date.parse(x.t) / 1000), k]));
+  if (l.length) await env.REPORTES.prepare("INSERT OR IGNORE INTO historial (dia, calle, origen, n, h) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), 'prensa', 0, 0 FROM json_each(?)").bind(JSON.stringify(l)).run();
+  // queda la lluvia mas alta que se calculo ese dia
+  if (mm != null) await env.REPORTES.prepare("UPDATE historial SET mm = ?1 WHERE dia = ?2 AND COALESCE(mm, -1) < ?1").bind(mm, hoy).run();
 }
 async function moderar(req, env) {
   if (!(await esDueno(req, env))) return json({ error: "no autorizado" }, 401);
@@ -416,10 +500,12 @@ async function moderar(req, env) {
   if (!x) return json({ error: "no existe" }, 404);
   if (d.bloquear) await env.REPORTES.prepare("UPDATE calles SET estado = 4, foto = NULL WHERE quien = ?").bind(x.quien).run();
   else await env.REPORTES.prepare("UPDATE calles SET estado = 2, foto = NULL WHERE id = ?").bind(d.id).run();
+  // lo borrado tampoco queda en el historial, si nadie mas lo reporto ese dia
+  await env.REPORTES.prepare("DELETE FROM historial WHERE origen = 'gente' AND dia >= date('now', '-28 days') AND NOT EXISTS (SELECT 1 FROM calles c WHERE c.calle = historial.calle AND c.estado IN (1, 5) AND date(c.t - 18000, 'unixepoch') = historial.dia)").run();
   return json({ ok: true });
 }
 
-async function rutas(req, env) {
+async function rutas(req, env, ctx) {
   const { pathname: r } = new URL(req.url);
   if (req.method === "GET") {
     if (r === "/api/clave") return json({ clave: publica(JSON.parse(env.VAPID_PRIVADA)) });
@@ -434,6 +520,7 @@ async function rutas(req, env) {
       return json(p && (l[p.lugar] || 0) < p.t ? { ...l, _: p } : l);
     }
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
+    if (r === "/api/historial") return json(await historial(env), 200, { "Cache-Control": "public, max-age=300" });
     if (r === "/api/calles") return json(await verCalles(env), 200, { "Cache-Control": "public, max-age=20" });
     const fo = r.match(/^\/api\/foto\/([\w-]{22})\.jpg$/);
     if (fo) {
@@ -471,6 +558,12 @@ async function rutas(req, env) {
       return json({ ok: true });
     }
     if (r.endsWith("/pensar")) return pensar(req, env);
+    if (r.endsWith("/calles")) {
+      const d = await cuerpoJson(req, 2e4), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, () => ({ ...d.aviso })).catch((e) => "error " + e.message)));
+      const bien = res.filter((x) => x === "ok").length, mal = res.filter((x) => x.startsWith("error")).length;
+      if (bien || mal) await sumar(env, [["aviso:calle", bien], ["aviso:error", mal]].filter((x) => x[1]));
+      return json(res);
+    }
     if (r.endsWith("/publicar")) {
       const d = await cuerpoJson(req, 8e6);
       for (const [k, v] of Object.entries(d.cuadros)) await env.DATOS.put("img:" + k, deB64(v), { expirationTtl: 50400 });
@@ -484,6 +577,7 @@ async function rutas(req, env) {
       const nuevas = Object.entries(d.estado.revisiones || {}).filter(([, x]) => x.hora === d.estado.hora);
       if (nuevas.length) await env.REPORTES.batch(nuevas.map(([k, x]) => env.REPORTES.prepare("INSERT OR REPLACE INTO decisiones (t, lugar, d) VALUES (?, ?, ?)")
         .bind(Math.floor(Date.parse(x.hora) / 1000), k, JSON.stringify({ decision: x.decision, causa: x.causa, confianza: x.confianza, texto: x.texto, analisis: x.analisis, n: x.n, si: x.si })))).catch((e) => console.error(e));
+      await guardarHistorial(env, d.estado.inundacion).catch((e) => console.error("historial", e));
       return json({ ok: true });
     }
     if (r.endsWith("/enviar")) {
@@ -507,7 +601,8 @@ async function rutas(req, env) {
   }
   if (req.method === "POST") {
     if (r === "/api/reporte") return reportar(req, env);
-    if (r === "/api/calle") return reportarCalle(req, env);
+    if (r === "/api/calle") return reportarCalle(req, env, ctx);
+    if (r === "/api/bajo") return yaBajo(req, env);
     if (r === "/api/moderar") return moderar(req, env);
     if (r === "/api/visita") return visita(req, env);
     if (r === "/api/opinion") return opinar(req, env);
@@ -518,7 +613,7 @@ async function rutas(req, env) {
       if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !sigue.length) return json({ error: "datos no válidos" }, 400);
       if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
       const h = d.silencio, silencio = Array.isArray(h) && h.length === 2 && h.every((x) => Number.isInteger(x) && x >= 0 && x < 24) && h[0] !== h[1] ? h : null;
-      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
+      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, calles: d.calles !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
       const id = await idDe(s.endpoint);
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
@@ -534,18 +629,20 @@ async function rutas(req, env) {
 }
 
 export default {
-  async fetch(req, env) {
-    try { return await rutas(req, env); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
+  async fetch(req, env, ctx) {
+    try { return await rutas(req, env, ctx); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
   },
   // Cada 10 minutos arranca el vigilante en GitHub (si ya esta configurado).
   async scheduled(ev, env) {
     const f = new Date(ev.scheduledTime);
     // las fotos se borran a las 24 horas; una revision que se quedo a medias, a los diez minutos
     if (f.getUTCMinutes() < 10) { const ya = Math.floor(Date.now() / 1000); await env.REPORTES.batch([env.REPORTES.prepare("UPDATE calles SET foto = NULL WHERE t < ? AND foto IS NOT NULL").bind(ya - 82800), env.REPORTES.prepare("DELETE FROM calles WHERE estado = 3 AND t < ?").bind(ya - 600)]).catch((e) => console.error(e)); }
+    // calles confirmadas que quedaron esperando y avisos que no alcanzaron a salir
+    await anunciar(env).then(() => repartir(env)).catch((e) => console.error("anuncio", e));
     if (f.getUTCHours() === 9 && f.getUTCMinutes() < 10) {
       const ya = Math.floor(Date.now() / 1000);
       await env.REPORTES.batch([env.REPORTES.prepare("UPDATE reportes SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM reportes WHERE t < ?").bind(ya - 210 * 86400),
-        env.REPORTES.prepare("UPDATE calles SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM calles WHERE t < ?").bind(ya - 30 * 86400), env.REPORTES.prepare("UPDATE visitas SET ip = NULL WHERE dia < ? AND ip IS NOT NULL").bind(diaEC() - 1), env.REPORTES.prepare("UPDATE opiniones SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800),
+        env.REPORTES.prepare("UPDATE calles SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM calles WHERE t < ?").bind(ya - 30 * 86400), env.REPORTES.prepare("DELETE FROM bajadas WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM anuncios WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("UPDATE visitas SET ip = NULL WHERE dia < ? AND ip IS NOT NULL").bind(diaEC() - 1), env.REPORTES.prepare("UPDATE opiniones SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800),
         env.REPORTES.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM conteo WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM decisiones WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
     }
     if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return;
