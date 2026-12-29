@@ -15,7 +15,7 @@ async function abrirPanel() {
   const p = d.personas, por = Object.fromEntries(d.dias.map((x) => [x.dia, x])), dias = Array.from({ length: 14 }, (_, i) => { const n = d.hoy - 13 + i; return { f: new Date(n * 86400000), n: por[n]?.n || 0, v: por[n]?.v || 0 }; });
   const corta = (f) => f.toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "UTC" }), mx = Math.max(1, ...dias.map((x) => x.n));
   const horas = Object.entries(d.horas).sort((a, b) => b[1] - a[1])[0];
-  const enviados = Object.entries({ tormenta: "Tormenta", fin: "Fin de tormenta", rayo: "Rayo cercano", pregunta: "Pregunta de lluvia", inamhi: "INAMHI", inunda: "Riesgo de inundación", resumen: "Resumen de la mañana" }).map(([k, n]) => [n, c("aviso:" + k)]).filter((x) => x[1]);
+  const enviados = Object.entries({ tormenta: "Tormenta", fin: "Fin de tormenta", rayo: "Rayo cercano", pregunta: "Pregunta de lluvia", inamhi: "INAMHI", inunda: "Riesgo de inundación", gente: "Lluvia confirmada", resumen: "Resumen de la mañana" }).map(([k, n]) => [n, c("aviso:" + k)]).filter((x) => x[1]);
   const total = enviados.reduce((s, x) => s + x[1], 0), s = d.sistema, min = s && Math.round((Date.now() - Date.parse(s.hora)) / MIN);
   const QUE = { no_llueve: "Quitó la tormenta", llueve: "Confirmó la lluvia", mantener: "No cambió nada" };
 

@@ -22,6 +22,10 @@ Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veí
 - **A largo plazo:** con al menos 25 casos en 6 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
 - Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
 
+## Aviso por reportes y aciertos
+- **Lluvia confirmada por personas:** si al menos tres personas reportan lluvia fuerte en 40 minutos, desde dos redes distintas como mínimo y siendo mayoría, se avisa a quienes siguen esa ciudad aunque el satélite no detecte tormenta. Una vez cada 3 horas, nunca en horas de silencio ni a quien ya reportó, y no se acepta con cielo despejado.
+- **Aciertos:** cada observación (aeropuertos y personas) guarda si la app avisaba en ese momento. La app muestra cuántas veces avisaba cuando llovió y cuántas llovió cuando avisaba, contando una hora por ciudad. Los reportes voluntarios llegan sobre todo cuando llueve, así que no es una muestra perfecta.
+
 ## Revisión con IA
 Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la evidencia y un modelo de lenguaje abierto (gpt-oss-120b en Cloudflare Workers AI, dentro de la cuota gratuita) razona qué ocurre y decide: quitar la tormenta de esa ciudad, confirmar la lluvia o no cambiar nada.
 - **Qué consulta:** reportes con su antigüedad y fiabilidad, satélite, rayos, aeropuertos de Santa Rosa, Cuenca, Tumbes y Guayaquil, Yr (Noruega), World Weather Online, Open-Meteo, INAMHI, reportes de ciudades vecinas y qué pasó antes con nubes parecidas.

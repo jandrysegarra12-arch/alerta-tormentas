@@ -265,7 +265,7 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
             elif o and o["lluvia"] <= 1 and (ahora - datetime.fromisoformat(o["hora"])).total_seconds() < 3000:
                 mm60 = [min(v, 2.0) if i < 3 else v for i, v in enumerate(mm60)]
             e.update(h60=[int(round(100 * q)) for q in p60], mm60=[round(v, 1) for v in mm60], frase60=frase_hora(p60, ahora))
-            if e["tipo"] == "aqui" and gente["si"] >= 2 and gente["si"] * 2 > gente["n"]:
+            if gente["si"] >= 2 and gente["si"] * 2 > gente["n"]:
                 e["frase60"] = f"Lluvia confirmada por {gente['si']} personas. " + e["frase60"]
             # sin revision de la IA queda la regla fija: la gente o el aeropuerto dicen que no llueve y no hay rayos
             if not rev and e["tipo"] == "aqui" and empuje <= -1.8 and e["rayos15"] == 0 and p60[0] < 0.15:
@@ -284,6 +284,11 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
             e["grado"] = max(e.get("grado", 1), 3)
         else:
             e.setdefault("grado", 1)
+        # tres personas confirman lluvia fuerte y el satelite no la detecta: se dice y se avisa. Con cielo despejado no se acepta
+        n3 = ajuste.confirmada(filas, k, ahora.timestamp(), ap["conf"])
+        if n3 and e["nivel"] < 2 and e["tope"] < -5:
+            e.update(confirma=n3, grado=3, titulo=f"Lluvia fuerte en {n}", texto=f"Confirmada por {n3} personas. El satélite todavía no detecta una tormenta.")
+        e["z"]["av"] = int(e["nivel"] >= 2)
     ruta = {}
     for k, (n, la, lo) in EN_RUTA.items():
         c, f = (int(round(float(v))) for v in a_pixel(la, lo))
@@ -375,6 +380,9 @@ def decidir_avisos(estado, previo, ahora):
     con_aviso = {x["lugar"] for x in envios if x["tipo"] == "tormenta"}
     for k, e in estado["lugares"].items():
         q = dict(otros.get(k) or {})
+        if e.get("confirma") and lejos(q.get("gente"), 180):
+            q["gente"] = ahora.isoformat(timespec="seconds")
+            envios.append(dict(tipo="gente", lugar=k, nivel=3, titulo=e["titulo"], texto=e["texto"]))
         if e.get("rayos30") and e["rayo_km"] <= 5 and lejos(q.get("rayo"), 60):
             q["rayo"] = ahora.isoformat(timespec="seconds")
             if k not in con_aviso:  # si sale el de tormenta, ese ya dice a cuantos km cayo
@@ -443,6 +451,8 @@ def para(u, envios, hora):
         l.append("fin")
     if u.get("rayo", True) and hay("rayo"):
         l.append("rayo")
+    if "tormenta" not in l and hay("gente"):
+        l.append("gente")
     casa = u.get("casa") or (u.get("lugares") or [u.get("lugar")])[0]
     if u.get("preguntas", True) and not l and any(e["tipo"] == "pregunta" and e["lugar"] == casa for e in envios):
         l.append("pregunta")
@@ -473,7 +483,7 @@ def revisar():
         filas = []
     estado, finas, futuras = analizar(ahora, pron, previo, filas, api)
     # la observacion de los aeropuertos se guarda junto con lo que veia el satelite: con eso se corrige sola la estimacion
-    vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]], z=estado["lugares"][k]["z"])
+    vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]], z=dict(estado["lugares"][k]["z"], av=int((((previo or {}).get("lugares") or {}).get(k) or {}).get("nivel", 0) >= 2)))
               for k, a in estado["aeropuertos"].items() if (ahora - datetime.fromisoformat(a["hora"])).total_seconds() < 960]
     if vistas:
         try:
@@ -481,6 +491,7 @@ def revisar():
         except Exception as e:
             print("no se guardo la observacion:", repr(e))
     estado["hora_pron"] = hp
+    estado["aciertos"] = ajuste.aciertos(filas)
     estado["inundacion"] = inundacion.actualizar(ahora, (previo or {}).get("inundacion"), api)
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
@@ -510,9 +521,9 @@ def revisar():
         resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}
-        rayo, pregunta, inunda = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta", "inunda"))
+        rayo, pregunta, inunda, gente = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta", "inunda", "gente"))
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, gente=gente, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

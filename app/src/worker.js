@@ -339,7 +339,7 @@ async function rutas(req, env) {
       return json(todos);
     }
     if (r.endsWith("/reportes")) {
-      const q = await env.REPORTES.prepare("SELECT t, lugar, quien, v, origen, z FROM reportes WHERE t > ? ORDER BY t DESC LIMIT 6000").bind(Math.floor(Date.now() / 1000) - 200 * 86400).all();
+      const q = await env.REPORTES.prepare("SELECT t, lugar, quien, v, origen, z, ip FROM reportes WHERE t > ? ORDER BY t DESC LIMIT 6000").bind(Math.floor(Date.now() / 1000) - 200 * 86400).all();
       return json(q.results);
     }
     if (req.method !== "POST") return json({ error: "metodo" }, 405);
@@ -369,12 +369,13 @@ async function rutas(req, env) {
       const d = await cuerpoJson(req, 4e4);
       const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
         fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}),
-        inunda: (s) => { const a = ciudades(s).includes("machala") && d.inunda?.machala; return a ? { titulo: a.titulo, texto: a.texto, nivel: 2, lugar: "machala" } : null; } };
-      // a quien ya respondio durante esta tormenta no se le vuelve a preguntar
+        inunda: (s) => { const a = ciudades(s).includes("machala") && d.inunda?.machala; return a ? { titulo: a.titulo, texto: a.texto, nivel: 2, lugar: "machala" } : null; },
+        gente: (s, id) => { const l = ciudades(s).map((k) => d.gente?.[k]).filter((x) => x && !(ya[id]?.[x.lugar] > Date.now() / 1000 - 3600)); return l.length ? { titulo: l[0].titulo, texto: l.map((x, i) => (i ? `${x.titulo}. ` : "") + x.texto).join("\n"), nivel: 3, lugar: l[0].lugar } : null; } };
+      // a quien ya respondio durante esta tormenta no se le vuelve a preguntar, y quien reporto la lluvia no necesita que se la avisen
       const ya = {};
-      for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta") ya[x.id] = await respondidas(env, persona(x.id));
+      for (const x of d.lote.slice(0, 5)) if (x.tipo === "pregunta" || x.tipo === "gente") ya[x.id] = await respondidas(env, persona(x.id));
       const preguntar = hacer.pregunta, lugarDe = {};
-      const res = await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? hacer[x.tipo] : (s) => { const p = preguntar(s); if (p) lugarDe[x.id] = p.lugar; return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message)));
+      const res = await Promise.all(d.lote.slice(0, 5).map((x) => empujar(env, x.id, x.tipo !== "pregunta" ? (s) => hacer[x.tipo](s, x.id) : (s) => { const p = preguntar(s); if (p) lugarDe[x.id] = p.lugar; return p && (ya[x.id][p.lugar] || 0) >= (p.desde || 0) ? null : p; }).catch((e) => "error " + e.message)));
       const hechas = d.lote.slice(0, 5).filter((x, i) => x.tipo === "pregunta" && res[i] === "ok");
       if (hechas.length) await env.REPORTES.batch(hechas.map((x) => env.REPORTES.prepare("INSERT OR REPLACE INTO preguntas (quien, lugar, t) VALUES (?, ?, ?)").bind(persona(x.id), lugarDe[x.id], Math.floor(Date.now() / 1000)))).catch((e) => console.error(e));
       const cuenta = {};

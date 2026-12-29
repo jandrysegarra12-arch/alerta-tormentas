@@ -39,7 +39,7 @@ header > * { pointer-events: auto; }
 #misCiudades [aria-current="true"] { background: var(--texto); color: var(--fondo); font-weight: 600; }
 #misCiudades #mas { position: sticky; right: -3px; flex: none; background: #1a1e21; }
 .icono { position: relative; flex: none; width: 46px; height: 46px; border-radius: 8px; border: 0; background: var(--vidrio); display: grid; place-items: center; }
-.icono svg, #btnInforme svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icono svg, #btnInforme svg, #btnInvitar svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #punto { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--alerta); }
 
 #control { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 24px; display: flex; align-items: center; gap: 12px; background: var(--vidrio); border-radius: 8px; padding: 6px 14px 4px 8px; }
@@ -78,7 +78,7 @@ h2 { font-size: 1.32rem; font-weight: 600; line-height: 1.2; }
 .grado i { display: flex; gap: 3px; } .grado i b { width: 13px; height: 13px; border-radius: 3px; background: #3a4146; }
 #detalle { margin-top: 2px; color: var(--suave); }
 .datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; margin-top: 14px; }
-#btnInforme { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 46px; margin-top: 18px; border: 1px solid #4a5257; background: none; border-radius: 8px; font-weight: 600; }
+#btnInforme, #btnInvitar { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 46px; margin-top: 18px; border: 1px solid #4a5257; background: none; border-radius: 8px; font-weight: 600; }
 h3 { font-size: 1.05rem; font-weight: 600; margin: 18px 0 2px; }
 #fraseHoy { color: var(--suave); }
 #horas { display: flex; overflow-x: auto; margin: 12px -18px 0; padding: 0 12px 6px; scrollbar-width: none; }
@@ -292,13 +292,17 @@ h2#titular { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.01em; }
 #barHora div { border: 0; border-radius: 6px; background: #23282c; overflow: hidden; }
 #barHora i { border-radius: 6px; }
 .tres { grid-template-columns: repeat(3, 1fr); }
-.tres button, #btnCalles, #btnInforme { border: 0; border-radius: 12px; background: #2a3035; min-height: 48px; }
+.tres button, #btnCalles, #btnInforme, #btnInvitar { border: 0; border-radius: 12px; background: #2a3035; min-height: 48px; }
 .tres button { font-size: .97rem; line-height: 1.15; }
 .tres button:disabled:not([aria-pressed="true"]) { opacity: .45; }
 .tres button[aria-pressed="true"] { opacity: 1; }
 #inamhi:not(.vigente) { padding: 12px 16px; }
 #inamhi.n3 { background: #47301b; } #inamhi.n4 { background: #4d2320; } #inamhi.n2 { background: #3a3320; }
-#btnInforme { margin: 0; }
+#btnInforme, #btnInvitar { margin: 0; }
+#aciertos { margin: 8px 0 10px; }
+#aciertos div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--linea); }
+#aciertos dt { font-size: 1rem; color: var(--texto); } #aciertos dd { font-size: 1.15rem; white-space: nowrap; }
+.invita { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--fondo); white-space: pre-line; overflow-wrap: anywhere; }
 #horas { margin: 12px -16px 0; padding: 0 10px 2px; }
 .dia:last-child { padding-bottom: 0; }
 #secModelos { padding: 6px 16px; } #secModelos .mas summary { color: var(--texto); } #modelos { margin: 4px 0 12px; }
@@ -311,6 +315,7 @@ p#inNivel { margin-top: 8px; font-size: 1.5rem; line-height: 1.15; } #inNivel::b
   #panel, #panel.abierto { padding: 20px 16px 24px; border-radius: 0; scrollbar-width: thin; scrollbar-color: #3a4146 transparent; }
   #pestanas { top: -20px; margin: 0 -16px; padding: 12px 16px; }
   #pestanas button:hover:not([aria-selected="true"]) { background: #22272b; }
-  .tres button:hover:not(:disabled):not([aria-pressed="true"]), #btnCalles:hover, #btnInforme:hover { background: #343b41; }
+  .tres button:hover:not(:disabled):not([aria-pressed="true"]), #btnCalles:hover, #btnInforme:hover, #btnInvitar:hover { background: #343b41; }
 }
 @media (max-width: 385px) { #pestanas button { padding: 0 6px; font-size: .97rem; } }
+a.principal, a.segundo { display: grid; place-items: center; text-decoration: none; }

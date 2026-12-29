@@ -592,7 +592,7 @@ function pintarPanel() {
   if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
     for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
     $("revision").hidden = true;
-    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "masDatos"]) $(x).hidden = true;
+    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "masDatos", "secAciertos"]) $(x).hidden = true;
     $("alerta").className = ""; return; }
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
   $("revision").hidden = viejo || !rv;
@@ -612,7 +612,7 @@ function pintarPanel() {
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
   $("masDatos").hidden = !$("datos").innerHTML;
-  pintarHora(); pintarRayos(); pintarInamhi(); pintarInunda(); pintarViaje();
+  pintarAciertos(); pintarHora(); pintarRayos(); pintarInamhi(); pintarInunda(); pintarViaje();
   const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
@@ -652,6 +652,26 @@ function elegir(k) {
   ponerRango(); pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(cielo.ultimo);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
+
+/* ---------- invitar ---------- */
+$("btnInvitar").onclick = async () => {
+  const t = `Alerta Tormentas El Oro avisa al celular cuando viene una tormenta o hay riesgo de inundación. Es gratis.\n\nhttps://tormentaseloro.pages.dev\n\niPhone: ábrelo en Safari, toca Compartir y luego Agregar a inicio.\nAndroid: ábrelo en Chrome, toca el menú y luego Instalar app.\nDespués ábrela, elige tu ciudad y activa los avisos.`;
+  // en el celular sale el menu de compartir del telefono; en la computadora, WhatsApp o copiar
+  if (esMovil && navigator.share) { try { return await navigator.share({ text: t }); } catch (e) { if (e.name === "AbortError") return; } }
+  hoja(`<h2 id="hojaTitulo">Invitar a la app</h2><p class="invita">${esc(t)}</p><a class="principal" id="hWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(t)}">Enviar por WhatsApp</a><button class="segundo" id="hCop">Copiar mensaje</button><button class="segundo" id="hCer">Cerrar</button>`);
+  $("hCop").onclick = async () => { try { await navigator.clipboard.writeText(t); $("hCop").textContent = "Copiado"; } catch { $("hCop").textContent = "No se pudo copiar. Selecciona el texto."; } };
+  $("hWa").onclick = $("hCer").onclick = cerrar;
+};
+
+/* ---------- aciertos ---------- */
+function pintarAciertos() {
+  const a = estado.aciertos;
+  $("secAciertos").hidden = !a?.casos;
+  if (!a?.casos) return;
+  const de = (n, t) => (t ? `${n} de ${t}` : "Sin casos");
+  $("aciertos").innerHTML = [["Llovió y la app ya avisaba", de(a.ambas, a.llovio)], ["La app avisaba y llovió", de(a.ambas, a.avisaba)]].map(([x, y]) => `<div><dt>${x}</dt><dd>${y}</dd></div>`).join("");
+  $("frAciertos").textContent = `Desde el ${new Date(a.desde * 1000).toLocaleDateString("es-EC", { day: "numeric", month: "long", timeZone: "America/Guayaquil" })}, según los aeropuertos de Santa Rosa y Cuenca y los reportes de la gente. Cada caso es una hora en una ciudad.${a.llovio < 30 ? " Todavía son pocos casos." : ""}`;
+}
 
 /* ---------- pestañas ---------- */
 const VISTAS = ["Ahora", "Pronostico", "Inundaciones"];

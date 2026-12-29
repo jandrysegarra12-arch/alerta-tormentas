@@ -127,6 +127,34 @@ def recientes(filas, lugar, ahora, conf):
     return float(np.clip(empuje, -4, 4)), dict(n=len(gente), si=sum(bool(f["v"]) for f in gente), fuerte=sum(f["v"] == 2 for f in gente))
 
 
+def confirmada(filas, lugar, ahora, conf):
+    """Personas que confirman lluvia fuerte sin que haga falta el satelite, o 0. Pide tres, desde dos redes como minimo, y mayoria."""
+    ult = {}
+    for f in sorted(filas, key=lambda f: f["t"]):
+        if f["lugar"] == lugar and f["origen"] != "aeropuerto" and 0 <= ahora - f["t"] <= 2400 and conf[f["quien"]] >= 0.4:
+            ult[f["quien"]] = f
+    si = [f for f in ult.values() if f["v"]]
+    fuerte = [f for f in si if f["v"] == 2]
+    redes = {f.get("ip") for f in fuerte} - {None}
+    return len(si) if len(fuerte) >= 3 and len(redes) >= 2 and len(fuerte) * 2 > len(ult) else 0
+
+
+def aciertos(filas):
+    """Cuantas veces avisaba la app cuando llovio, y cuantas llovio cuando avisaba. Un caso por ciudad y hora.
+
+    Cuenta lo que decia la app antes de la primera respuesta de esa hora ("av"), para no medirse con la propia respuesta."""
+    g = defaultdict(list)
+    for f in filas:
+        z = json.loads(f["z"]) if f["z"] else {}
+        if "av" in z:
+            g[f["lugar"], f["t"] // 3600].append((f["t"], bool(f["v"]), bool(z["av"])))
+    r = dict(casos=len(g), llovio=0, avisaba=0, ambas=0, desde=min((min(l)[0] for l in g.values()), default=None))
+    for l in g.values():
+        ll, av = sum(v for _, v, _ in l) * 2 >= len(l), min(l)[2]
+        r["llovio"] += ll; r["avisaba"] += av; r["ambas"] += ll and av
+    return r
+
+
 def proxima_hora(topes, r15, r30, pms, corre=0.0, empuje=0.0):
     """Probabilidad ahora y a 10, 20 ... 60 min. topes y pms: 7 valores."""
     p = []
