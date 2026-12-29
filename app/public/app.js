@@ -396,16 +396,17 @@ function pintarHora() {
 let gente = {}, mio = {}, vista = "Ahora";
 const yo = () => { let q = leer("yo"); if (!q) { q = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 24); guardar("yo", q); } return q; };
 // siempre a la vista, en el mismo lugar y con el mismo titulo
-// un reporte cada diez minutos: durante el primer minuto se puede cambiar, despues se dice cuanto falta
+// un reporte cada quince minutos: durante el primer minuto se puede cambiar, despues se dice cuanto falta
+const ESPERA = 15 * MIN; // el mismo plazo que en el servidor
 function pintarGente() {
   const g = gente[lugar];
-  const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), hace = pasa < 10 * MIN, cambia = pasa < MIN && k === lugar;
+  const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), hace = pasa < ESPERA, cambia = pasa < MIN && k === lugar;
   const [rk, rv] = (leer("reporte") || "").split("|");
   $("prGente").textContent = `Reportar lluvia en ${LUGARES[lugar][0]}`;
   for (const b of $("respuestas").children) { b.disabled = hace && !cambia; b.setAttribute("aria-pressed", hace && k === lugar && rk === lugar && rv === b.dataset.v); }
   const cuenta = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "";
   $("txGente").textContent = cambia ? "Registrado. Gracias. Puedes cambiarlo durante un minuto."
-    : hace ? `${k === lugar ? "Reporte registrado" : `Reportaste en ${LUGARES[k]?.[0]}`} a las ${hhmm(t)}. Podrás reportar otra vez en ${Math.ceil((10 * MIN - pasa) / MIN)} min.`
+    : hace ? `${k === lugar ? "Reporte registrado" : `Reportaste en ${LUGARES[k]?.[0]}`} a las ${hhmm(t)}. Podrás reportar otra vez en ${Math.ceil((ESPERA - pasa) / MIN)} min.`
     : cuenta || "Responde solo si estás en la ciudad. Ayuda a corregir el pronóstico.";
 }
 async function reportar(k, v, origen = "app") {
