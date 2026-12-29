@@ -229,16 +229,45 @@ async function hojaHistorial() {
   const fecha = (f) => new Date(f + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }), orden = [...dias].sort((a, b) => b[0].localeCompare(a[0]));
   hoja(`<h2 id="hojaTitulo">Historial de inundaciones</h2><p>${orden.length} días con calles inundadas en Machala, según la prensa, las redes sociales y los reportes confirmados en la app.</p>
     <h3>Calles que más se repiten</h3><div class="filas">${top.map((x) => `<div><span>${esc(x.n)}</span><i><b style="width:${(x.v / mx) * 100}%"></b></i><span>${x.v}</span></div>`).join("")}</div><p class="notaFoto">Número de días con inundación publicada o reportada.</p>
-    <h3>Por fecha</h3><ul class="coment">${orden.slice(0, 60).map(([f, d]) => `<li><small>${d.mm == null ? "Lluvia sin dato" : `${coma(d.mm, 1)} mm de lluvia`}${d.gente ? " · con reportes de la gente" : ""}</small><b>${fecha(f)}</b>\n${esc([...d.z.values()].join(", "))}</li>`).join("")}</ul>
+    <h3>Por fecha</h3><ul class="coment">${orden.slice(0, 60).map(([f, d]) => `<li><small>${d.mm == null ? "Lluvia sin dato" : `${coma(d.mm, 1)} mm de lluvia`}${d.gente ? " · con reportes de la gente" : ""}</small><b>${fecha(f)}</b>\n${esc([...d.z.values()].join(", "))}<button class="descarga" data-dia="${f}">Descargar informe</button></li>`).join("")}</ul>
     <p class="notaFoto">La lluvia es una estimación: promedio de 8 modelos en las 12 horas más lluviosas del día. Machala no tiene un pluviómetro con datos públicos en línea.</p>
     <button class="principal" id="hBajar">Descargar tabla para Excel</button><button class="segundo" id="hNo">Cerrar</button><p class="resultado" id="hTxt" aria-live="polite"></p>`);
   $("hNo").onclick = cerrar;
+  for (const b of document.querySelectorAll(".descarga")) b.onclick = async () => {
+    if (b.disabled) return; const t = b.textContent; b.disabled = true; b.textContent = "Preparando el informe…";
+    try { const f = await hacerInforme(b.dataset.dia, c, filas); if (!b.isConnected) return; b.textContent = t; b.disabled = false; await entregar(f, b); }
+    catch (e) { console.error(e); b.textContent = "No se pudo preparar. Inténtalo otra vez"; b.disabled = false; }
+  };
   $("hBajar").onclick = async () => {
     const q = (v) => `"${String(v).replace(/"/g, '""')}"`, mm = (f) => { const v = dias.get(f).mm; return v == null ? "" : String(v).replace(".", ","); };
     const t = "\ufeff" + [["Fecha", "Lluvia estimada en 12 h (mm)", "Calle o barrio", "Tramo", "Fuente", "Personas", "Altura del agua"], ...tabla.sort((a, b) => b[0].localeCompare(a[0])).map((x) => [x[0], mm(x[0]), ...x.slice(1)])].map((l) => l.map(q).join(";")).join("\r\n");
     const f = new File([t], "inundaciones-machala.csv", { type: "text/csv" });
-    if (esIOS && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; }
-    const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    $("hTxt").textContent = "Tabla descargada.";
+    if (await entregar(f)) $("hTxt").textContent = "Tabla descargada.";
   };
+}
+// en iPhone se abre la hoja de compartir, donde esta "Guardar en Archivos"; si ya paso mucho desde el toque, hace falta otro
+async function entregar(f, b) {
+  if (esIOS && navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); } catch (e) { if (b && e.name === "NotAllowedError") { const h = b.onclick; b.textContent = "Listo: toca para guardarlo"; b.onclick = async () => { b.onclick = h; b.textContent = "Descargar informe"; try { await navigator.share({ files: [f] }); } catch {} }; } }
+    return false;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  if (b) { b.textContent = "Informe descargado"; setTimeout(() => (b.textContent = "Descargar informe"), 4000); }
+  return true;
+}
+async function hacerInforme(dia, c, filas) {
+  const [geo, viejas, nueva] = await Promise.all([cargarTramos(), fetch("/jornadas.json").then((r) => r.json()).catch(() => ({})), fetch(`/api/jornada/${dia}`).then((r) => (r.ok ? r.json() : null)).catch(() => null), typeof informeInundacion === "function" || guion("/informe.js")]);
+  const zona = new Map(c.lugares.map((x) => [x.id, x])), m = new Map(), dias = new Map(), junta = (f, k) => { if (!dias.has(k)) dias.set(k, new Set()); dias.get(k).add(f); };
+  const pon = (k, n, d, o, f) => {
+    const g = zona.get(k), t = porId.get(f?.calle), x = m.get(k) || { k, n, d, origen: [], h: 0, gente: 0, fuentes: [], ini: 0, fin: 0, geo: null }; m.set(k, x);
+    if (!x.origen.includes(o)) x.origen.push(o);
+    if (f?.h > x.h) x.h = f.h; if (f?.gente) x.gente = Math.max(x.gente, f.gente);
+    if (f?.ini) { x.ini = Math.min(x.ini || Infinity, f.ini); x.fin = Math.max(x.fin, f.fin); }
+    if (f?.fuente) { const i = f.fuente.indexOf("|"), de = f.fuente.slice(0, i), url = f.fuente.slice(i + 1); if (/^https:\/\//.test(url)) x.fuentes.push({ de: o === "redes" ? `Publicación en ${de}` : de, url, t: f.ini }); }
+    x.geo ||= g?.l || g?.p ? { l: g.l, p: g.p } : t && (t.l || t.p) ? { l: t.l, p: t.p } : null;
+  };
+  for (const x of c.lugares) for (const f of x.f) { junta(f, x.id); if (f === dia) pon(x.id, x.n, "", "prensa"); }
+  for (const f of filas) { const k = f.de || f.calle; junta(f.dia, k); if (f.dia === dia) pon(k, f.de ? zona.get(f.de)?.n || f.n : f.n, f.de ? "" : f.d, f.origen, f); }
+  const l = [...m.values()].map((x) => ({ ...x, antes: [...dias.get(x.k)].filter((f) => f < dia).length })).sort((a, b) => b.antes - a.antes || a.n.localeCompare(b.n, "es"));
+  return new File([await informeInundacion(dia, l, nueva || viejas[dia] || null, geo)], `inundacion-machala-${dia}.pdf`, { type: "application/pdf" });
 }

@@ -369,3 +369,4 @@ a.principal, a.segundo { display: grid; place-items: center; text-decoration: no
 .hoja .respuesta { margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--fondo); font-size: 1.06rem; color: var(--texto); }
 #pResp.suave { margin-top: 16px; }
 #hoyHora { margin-top: 6px; }
+.descarga { display: block; min-height: 42px; margin-top: 8px; padding: 0 13px; border: 1px solid #4a5257; border-radius: 9px; background: none; font-size: .92rem; font-weight: 600; } .descarga:disabled { opacity: .6; }

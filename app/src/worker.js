@@ -413,8 +413,8 @@ async function reportarCalle(req, env, ctx) {
   const e = await env.DATOS.get("estado", "json"), seguro = ya - (e?.mojada || 0) < 8 * 3600 ? 1 : 0;
   await q("UPDATE calles SET estado = 1, h = ?, seguro = ?, privado = ?, nota = ?, foto = ? WHERE id = ?", h, seguro, j.privado ? 1 : 0, nota, j.privado ? null : foto, id).run();
   const calles = await verCalles(env), v = calles.find((x) => x.calle === d.calle);
-  if (v) await q("INSERT INTO historial (dia, calle, origen, n, h, mm) VALUES (?, ?, 'gente', ?, ?, ?) ON CONFLICT (dia, calle, origen) DO UPDATE SET n = MAX(n, excluded.n), h = MAX(h, excluded.h)",
-    fechaEC(ya), d.calle, v.n, v.h, e?.inundacion?.dias?.find((x) => x.fecha === fechaEC(ya))?.mm ?? null).run().catch((x) => console.error(x));
+  if (v) await q("INSERT INTO historial (dia, calle, origen, n, h, mm, ini, fin) VALUES (?1, ?2, 'gente', ?3, ?4, ?5, ?6, ?6) ON CONFLICT (dia, calle, origen) DO UPDATE SET n = MAX(n, excluded.n), h = MAX(h, excluded.h), ini = MIN(COALESCE(ini, excluded.ini), excluded.ini), fin = MAX(COALESCE(fin, excluded.fin), excluded.fin)",
+    fechaEC(ya), d.calle, v.n, v.h, e?.inundacion?.dias?.find((x) => x.fecha === fechaEC(ya))?.mm ?? null, ya).run().catch((x) => console.error(x));
   if (v?.conf) ctx.waitUntil(anunciar(env).catch((x) => console.error("anuncio", x)));
   return json({ ok: true, visible: !!v, privado: !!j.privado, calles });
 }
@@ -598,14 +598,15 @@ async function preguntar(req, env) {
 }
 
 async function historial(env) {
-  const q = await env.REPORTES.prepare("SELECT dia, calle, origen, n, h, mm FROM historial ORDER BY dia DESC LIMIT 2000").all();
+  const q = await env.REPORTES.prepare("SELECT dia, calle, origen, n, h, mm, ini, fin, fuente FROM historial ORDER BY dia DESC LIMIT 2000").all();
   return q.results.map(({ n, ...x }) => ({ ...x, gente: n, ...nombrar(x.calle) }));
 }
 async function guardarHistorial(env, q) {
   if (!q) return;
-  const hoy = fechaEC(Date.now() / 1000), mm = q.dias?.find((x) => x.fecha === hoy)?.mm;
-  const l = [...(q.noticias || []).map((x) => [x.t, x.lugares, "prensa"]), ...(q.redes || []).map((x) => [x.t, x.lugares.map((y) => y.id), "redes"])].flatMap(([t, ks, o]) => ks.filter(hayCalle).map((k) => [fechaEC(Date.parse(t) / 1000), k, o]));
-  if (l.length) await env.REPORTES.prepare("INSERT OR IGNORE INTO historial (dia, calle, origen, n, h) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), 0, 0 FROM json_each(?)").bind(JSON.stringify(l)).run();
+  const j = q.jornada, doce = j?.horas?.length ? Math.max(...j.horas.map((_, i) => j.horas.slice(i, i + 12).reduce((a, b) => a + b, 0))) : null, hoy = j?.dia || fechaEC(Date.now() / 1000), mm = doce == null ? null : Math.round(doce * 10) / 10;
+  const l = [...(q.noticias || []).map((x) => [x.t, x.lugares, "prensa", `${x.medio}|${x.url}`]), ...(q.redes || []).map((x) => [x.t, x.lugares.map((y) => y.id), "redes", `${x.red}|${x.url}`])].flatMap(([t, ks, o, f]) => { const s = Math.floor(Date.parse(t) / 1000); return ks.filter(hayCalle).map((k) => [fechaEC(s), k, o, s, f.slice(0, 700)]); });
+  if (l.length) await env.REPORTES.prepare("INSERT INTO historial (dia, calle, origen, n, h, ini, fin, fuente) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), 0, 0, json_extract(value, '$[3]'), json_extract(value, '$[3]'), json_extract(value, '$[4]') FROM json_each(?) WHERE true ON CONFLICT (dia, calle, origen) DO UPDATE SET fuente = CASE WHEN excluded.ini < COALESCE(ini, 9e12) THEN excluded.fuente ELSE fuente END, ini = MIN(COALESCE(ini, excluded.ini), excluded.ini), fin = MAX(COALESCE(fin, excluded.fin), excluded.fin)").bind(JSON.stringify(l)).run();
+  if (j?.horas?.length) await env.REPORTES.prepare("INSERT OR REPLACE INTO jornadas (dia, d) VALUES (?, ?)").bind(j.dia, JSON.stringify({ horas: j.horas, mareas: j.mareas })).run();
   // queda la lluvia mas alta que se calculo ese dia
   if (mm != null) await env.REPORTES.prepare("UPDATE historial SET mm = ?1 WHERE dia = ?2 AND COALESCE(mm, -1) < ?1").bind(mm, hoy).run();
 }
@@ -636,6 +637,8 @@ async function rutas(req, env, ctx) {
     }
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
     if (r === "/api/historial") return json(await historial(env), 200, { "Cache-Control": "public, max-age=300" });
+    const jo = r.match(/^\/api\/jornada\/(\d{4}-\d\d-\d\d)$/);
+    if (jo) { const x = await env.REPORTES.prepare("SELECT d FROM jornadas WHERE dia = ?").bind(jo[1]).first(); return x ? new Response(x.d, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } }) : json({ error: "no existe" }, 404); }
     if (r === "/api/calles") return json(await verCalles(env), 200, { "Cache-Control": "public, max-age=20" });
     const fo = r.match(/^\/api\/foto\/([\w-]{22})\.jpg$/);
     if (fo) {

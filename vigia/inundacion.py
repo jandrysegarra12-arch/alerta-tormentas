@@ -59,6 +59,21 @@ def mareas(ahora):
     return sorted({x["t"]: x for x in l}.values(), key=lambda x: x["t"])
 
 
+def cercanas(l, d):
+    """Mareas desde la mañana anterior hasta la mañana siguiente al dia d, para el informe: h son horas desde la medianoche de d."""
+    base = datetime(d.year, d.month, d.day, tzinfo=EC)
+    r = [dict(h=round((datetime.fromisoformat(x["t"]) - base).total_seconds() / 3600, 2), m=x["m"], alta=x["alta"]) for x in l]
+    return sorted((x for x in r if -20 <= x["h"] <= 32), key=lambda x: x["h"])
+
+
+def jornada(ini, mm, mar, ahora):
+    """Lluvia por hora, desde el mediodia anterior hasta las 6 del dia siguiente, y mareas. Queda guardado en el historial."""
+    ahora = ahora - timedelta(hours=6)  # de madrugada se completa todavia el dia anterior
+    hoy = ahora.astimezone(EC).replace(hour=0, minute=0, second=0, microsecond=0)
+    b = int((hoy - ini).total_seconds() // 3600)
+    return dict(dia=f"{hoy:%Y-%m-%d}", horas=[round(float(x), 2) for x in mm[b - 12:b + 30]], mareas=cercanas(mar, hoy))
+
+
 # ---------- riesgo por dia ----------
 def lluvia():
     r = json.loads(sat.pedir(f"https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LON}&timezone=America/Guayaquil&past_days=3&forecast_days=5"
@@ -354,7 +369,8 @@ def actualizar(ahora, previo, api, mojada=False):
             print("marea no disponible:", repr(e))
     if toca("h_riesgo", 30):
         try:
-            q["dias"], q["h_riesgo"] = riesgo(*lluvia(), q.get("mareas") or [], ahora), sello
+            ini, mm = lluvia()
+            q["dias"], q["h_riesgo"], q["jornada"] = riesgo(ini, mm, q.get("mareas") or [], ahora), sello, jornada(ini, mm, q.get("mareas") or [], ahora)
         except Exception as e:
             print("riesgo de inundacion no disponible:", repr(e))
     q["noticias"] = [x for x in q.get("noticias") or [] if ahora - datetime.fromisoformat(x["t"]) < timedelta(hours=24)]
