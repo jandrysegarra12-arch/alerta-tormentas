@@ -13,7 +13,7 @@ Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a 
 - **Satélite GOES-19**: nubes (infrarrojo) y rayos (GLM), cada 10 minutos.
 - **INAMHI**: advertencias oficiales vigentes por ciudad, desde su canal registrado en la OMM; también se envían como aviso.
 - **Aeropuertos de Santa Rosa (SERO) y Cuenca (SECU)**: lluvia y temperatura observadas en tierra.
-- **Reportes de la gente**: respuestas a "¿Está lloviendo?" desde la app o la notificación. Se pregunta una sola vez por tormenta, cuando está sobre la ciudad. Con el botón **Reportar lluvia** se puede informar en cualquier momento, una vez cada 10 minutos por persona.
+- **Reportes de la gente**: respuestas a "¿Está lloviendo?" desde la app o la notificación. Se pregunta una sola vez por tormenta, cuando está sobre la ciudad. Con el botón **Reportar lluvia** se puede informar en cualquier momento, una vez cada 15 minutos por persona.
 - **10 modelos de pronóstico**: ECMWF, ECMWF AIFS, GFS, AIGFS, ICON, GEM, ARPEGE, UKMO, JMA y CMA, a través de Open-Meteo.
 
 ## Corrección automática

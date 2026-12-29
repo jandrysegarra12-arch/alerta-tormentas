@@ -395,11 +395,12 @@ function pintarHora() {
 /* ---------- reportes de lluvia ---------- */
 let gente = {}, mio = {};
 const yo = () => { let q = leer("yo"); if (!q) { q = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 24); guardar("yo", q); } return q; };
-// un reporte cada diez minutos: el primer minuto se puede cambiar, despues se dice cuanto falta
+// un reporte cada quince minutos: el primer minuto se puede cambiar, despues se dice cuanto falta
+const ESPERA = 15 * MIN; // el mismo plazo que en el servidor
 function pintarReportar() {
   const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), b = $("btnReportar");
-  b.disabled = pasa < 10 * MIN && !(pasa < MIN && k === lugar);
-  b.textContent = b.disabled ? `Podrás reportar otra vez en ${Math.ceil((10 * MIN - pasa) / MIN)} min` : pasa < MIN ? "Cambiar mi reporte" : "Reportar lluvia";
+  b.disabled = pasa < ESPERA && !(pasa < MIN && k === lugar);
+  b.textContent = b.disabled ? `Podrás reportar otra vez en ${Math.ceil((ESPERA - pasa) / MIN)} min` : pasa < MIN ? "Cambiar mi reporte" : "Reportar lluvia";
 }
 function pintarGente() {
   pintarReportar();
@@ -439,7 +440,7 @@ const preguntando = () => !$("velo").hidden && !!$("hResp");
 function hojaPregunta(k, propio) {
   if (!LUGARES[k]) return;
   if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Puedes reportar una vez cada 10 minutos." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Puedes reportar una vez cada 15 minutos." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");

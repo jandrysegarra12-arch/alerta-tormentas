@@ -163,7 +163,7 @@ function parte(b, n) {
 }
 
 /* ---------- reportes de lluvia de la gente ---------- */
-const TIPOS_LUGAR = new Set(LUGARES), ESPERA = 600;
+const TIPOS_LUGAR = new Set(LUGARES), ESPERA = 900;
 async function reportar(req, env) {
   const d = await cuerpoJson(req, 600), ya = Math.floor(Date.now() / 1000);
   if (!TIPOS_LUGAR.has(d.lugar) || ![0, 1, 2].includes(d.v) || !/^[\w-]{12,40}$/.test(d.yo || "") || d.yo === "aeropuerto") return json({ error: "datos no válidos" }, 400);
@@ -171,7 +171,7 @@ async function reportar(req, env) {
   // una persona no puede estar en varias ciudades a la vez, y una misma red no puede inundar el conteo
   const u = await env.REPORTES.prepare("SELECT COUNT(DISTINCT CASE WHEN quien = ?1 THEN lugar END) c, COUNT(DISTINCT CASE WHEN ip = ?2 THEN quien END) n, MAX(quien = ?1 AND lugar = ?4) misma, MAX(quien = ?1) yo FROM reportes WHERE t > ?3").bind(d.yo, huella, ya - 1800, d.lugar).first();
   if ((u.c >= 2 && !u.misma) || (u.n >= 40 && !u.yo)) return json({ error: "ya hay varios reportes tuyos en la última media hora" }, 429);
-  // un reporte cada diez minutos por persona (cada lectura toma solo el ultimo); durante el primer minuto se puede corregir un toque equivocado, sin alargar la espera
+  // un reporte cada quince minutos por persona (cada lectura toma solo el ultimo); durante el primer minuto se puede corregir un toque equivocado, sin alargar la espera
   const ult = await env.REPORTES.prepare("SELECT lugar, t FROM reportes WHERE quien = ? AND t > ? ORDER BY t DESC LIMIT 1").bind(d.yo, ya - ESPERA).first();
   if (ult) {
     if (ult.lugar !== d.lugar || ya - ult.t > 60) { const m = Math.max(1, Math.ceil((ult.t + ESPERA - ya) / 60)); return json({ error: `ya reportaste hace poco. Podrás reportar otra vez en ${m} min`, espera: ult.t + ESPERA - ya }, 429); }
