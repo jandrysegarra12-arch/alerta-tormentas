@@ -78,7 +78,6 @@ h2 { font-size: 1.32rem; font-weight: 600; line-height: 1.2; }
 .grado i { display: flex; gap: 3px; } .grado i b { width: 13px; height: 13px; border-radius: 3px; background: #3a4146; }
 #detalle { margin-top: 2px; color: var(--suave); }
 .datos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; margin-top: 14px; }
-#btnReportar:disabled { color: var(--suave); border-color: var(--linea); font-weight: 500; cursor: default; }
 #btnInforme { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 46px; margin-top: 18px; border: 1px solid #4a5257; background: none; border-radius: 8px; font-weight: 600; }
 h3 { font-size: 1.05rem; font-weight: 600; margin: 18px 0 2px; }
 #fraseHoy { color: var(--suave); }
@@ -239,10 +238,9 @@ p + .fichas { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* inundaciones en Machala */
-#secInunda .titulo h3 { margin-bottom: 0; }
 #inNivel, #inDias .grado { gap: 7px; }
 #inNivel::before, #inDias .grado::before { content: ""; width: 11px; height: 11px; border-radius: 3px; background: #5d676e; }
-#secInunda .r1::before { background: #e8c987; } #secInunda .r2::before { background: #f08a24; } #secInunda .r3::before { background: #ea3a50; }
+#vInundaciones .r1::before { background: #e8c987; } #vInundaciones .r2::before { background: #f08a24; } #vInundaciones .r3::before { background: #ea3a50; }
 #inFrase, #inPrensa { margin-top: 4px; color: var(--suave); }
 #inDias { margin-top: 10px; }
 #inDias div { display: grid; grid-template-columns: 5.4rem 6.2rem 1fr; gap: 0 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linea); }
@@ -252,7 +250,7 @@ p + .fichas { margin-top: 14px; }
 #inFuentes li { padding: 9px 0; border-bottom: 1px solid var(--linea); }
 #inFuentes a { color: var(--texto); font-weight: 500; text-underline-offset: 3px; }
 #inFuentes small { display: block; color: var(--suave); font-size: .88rem; }
-#btnCalles, #btnReportar { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
+#btnCalles { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
 #btnNubes, .calles #control, .calles #btnProy, .calles .ciudadM, .calles .rumbo { display: none; }
 .calles #btnNubes { display: block; }
 #leyenda { display: none; position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 24px; min-height: 48px; padding: 8px 14px; border-radius: 8px; background: var(--vidrio); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: .88rem; }
@@ -264,3 +262,55 @@ p + .fichas { margin-top: 14px; }
 .rotulo.ya { color: #ffb3bd; }
 .maplibregl-popup-content { background: var(--alto) !important; color: var(--texto); border-radius: 8px !important; padding: 11px 13px !important; font: 400 14px/1.4 Barlow, sans-serif; }
 .maplibregl-popup-tip { border-top-color: var(--alto) !important; border-bottom-color: var(--alto) !important; }
+
+/* ---------- panel por pestañas y bloques ---------- */
+#panel { --bloque: #191d20; padding: 0 12px calc(24px + var(--abajo)); border-radius: 20px 20px 0 0; }
+.actual { padding: 0 6px; }
+#grados { font-size: 3.4rem; }
+#pestanas { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; margin: 0 -12px; padding: 10px 12px; background: var(--fondo); }
+#pestanas button { position: relative; flex: 1 1 auto; min-height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: none; color: var(--suave); font-weight: 600; transition: background .15s, color .15s; }
+#pestanas [aria-selected="true"] { background: var(--texto); color: var(--fondo); }
+#puntoInunda { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: #f08a24; vertical-align: 1px; }
+.vista { display: grid; gap: 10px; animation: ver .2s; }
+.vista > * { min-width: 0; }
+.vista > section, .vista > .medidas, #inamhi.vigente { margin: 0; padding: 16px; border: 0; border-radius: 16px; background: var(--bloque); }
+.vista .suave { color: var(--suave); }
+#secHora, #secGente, #secRayos, #alerta, #inamhi, #medidas { border: 0; }
+.vista h3 { margin: 0 0 2px; }
+#alerta { padding: 18px 16px 6px; }
+h2#titular { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.01em; }
+#detalle { margin-top: 10px; color: var(--texto); font-size: 1.05rem; }
+.nivel { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: .95rem; font-weight: 600; white-space: nowrap; }
+.nivel i { flex: 1; display: flex; gap: 4px; }
+.nivel i b { flex: 1; height: 7px; border-radius: 4px; background: #363d42; }
+.mas summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; color: var(--suave); font-weight: 600; cursor: pointer; list-style: none; }
+.mas summary::-webkit-details-marker { display: none; }
+.mas summary::after { content: ""; width: 8px; height: 8px; margin-right: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+.mas[open] summary::after { transform: translateY(2px) rotate(-135deg); }
+.mas .datos { margin: 4px 0 14px; }
+#revision { margin: 0 0 12px; background: #23282c; }
+#barHora div { border: 0; border-radius: 6px; background: #23282c; overflow: hidden; }
+#barHora i { border-radius: 6px; }
+.tres { grid-template-columns: repeat(3, 1fr); }
+.tres button, #btnCalles, #btnInforme { border: 0; border-radius: 12px; background: #2a3035; min-height: 48px; }
+.tres button { font-size: .97rem; line-height: 1.15; }
+.tres button:disabled:not([aria-pressed="true"]) { opacity: .45; }
+.tres button[aria-pressed="true"] { opacity: 1; }
+#inamhi:not(.vigente) { padding: 12px 16px; }
+#inamhi.n3 { background: #47301b; } #inamhi.n4 { background: #4d2320; } #inamhi.n2 { background: #3a3320; }
+#btnInforme { margin: 0; }
+#horas { margin: 12px -16px 0; padding: 0 10px 2px; }
+.dia:last-child { padding-bottom: 0; }
+#secModelos { padding: 6px 16px; } #secModelos .mas summary { color: var(--texto); } #modelos { margin: 4px 0 12px; }
+p#inNivel { margin-top: 8px; font-size: 1.5rem; line-height: 1.15; } #inNivel::before { width: 14px !important; height: 14px !important; border-radius: 50% !important; }
+#inFrase { color: var(--texto); }
+#inDias div { border-color: #2b3135; }
+.icono, #misCiudades, #control, .pildora, #leyenda { border-radius: 14px; }
+#misCiudades button, #play { border-radius: 11px; }
+@media (min-width: 900px) {
+  #panel, #panel.abierto { padding: 20px 16px 24px; border-radius: 0; scrollbar-width: thin; scrollbar-color: #3a4146 transparent; }
+  #pestanas { top: -20px; margin: 0 -16px; padding: 12px 16px; }
+  #pestanas button:hover:not([aria-selected="true"]) { background: #22272b; }
+  .tres button:hover:not(:disabled):not([aria-pressed="true"]), #btnCalles:hover, #btnInforme:hover { background: #343b41; }
+}
+@media (max-width: 385px) { #pestanas button { padding: 0 6px; font-size: .97rem; } }

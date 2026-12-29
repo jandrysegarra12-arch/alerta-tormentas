@@ -48,56 +48,74 @@
     <div><h1 id="ciudad"></h1><p id="cielo"></p></div>
     <div id="grados"></div>
   </section>
-  <dl id="medidas" class="medidas"></dl>
-  <section id="alerta" aria-live="polite">
-    <div class="titulo"><h2 id="titular">Leyendo el satélite</h2><span id="grado" class="grado" hidden></span></div>
-    <p id="detalle"></p>
-    <p id="revision" hidden></p>
-    <dl id="datos" class="datos"></dl>
+  <nav id="pestanas" role="tablist" aria-label="Secciones">
+    <button role="tab" id="pAhora" data-v="Ahora" aria-controls="vAhora" aria-selected="true">Ahora</button>
+    <button role="tab" id="pPronostico" data-v="Pronostico" aria-controls="vPronostico" aria-selected="false">Pronóstico</button>
+    <button role="tab" id="pInundaciones" data-v="Inundaciones" aria-controls="vInundaciones" aria-selected="false">Inundaciones<i id="puntoInunda" hidden></i></button>
+  </nav>
+
+  <div class="vista" id="vAhora" role="tabpanel" aria-labelledby="pAhora">
+    <section id="alerta" aria-live="polite">
+      <h2 id="titular">Leyendo el satélite</h2>
+      <div id="grado" class="nivel" hidden></div>
+      <p id="detalle"></p>
+      <details id="masDatos" class="mas"><summary>Ver detalles</summary><dl id="datos" class="datos"></dl><p id="revision" hidden></p></details>
+    </section>
+    <section id="secHora" hidden>
+      <h3>Lluvia en la próxima hora</h3>
+      <p id="frHora"></p>
+      <div id="barHora"></div>
+      <div class="clave"><span>Débil</span><span>Moderada</span><span>Fuerte</span></div>
+    </section>
+    <section id="secGente">
+      <h3 id="prGente"></h3>
+      <p class="suave">¿Está lloviendo justo ahora?</p>
+      <div class="tres" id="respuestas"><button data-v="0">No llueve</button><button data-v="1">Llueve poco</button><button data-v="2">Llueve fuerte</button></div>
+      <p id="txGente" aria-live="polite"></p>
+    </section>
+    <section id="inamhi"></section>
+    <section id="secRayos" hidden>
+      <h3>Rayos</h3>
+      <p id="frRayos"></p>
+      <p id="rayoYo" hidden></p>
+      <dl id="numRayos" class="datos"></dl>
+      <div id="barRayos"></div>
+    </section>
     <button id="btnInforme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M6 11H4v10h16V11h-2"/></svg>Compartir informe en video</button>
-    <button id="btnReportar">Reportar lluvia</button>
-  </section>
-  <section id="secHora" hidden>
-    <h3>Probabilidad de lluvia, próxima hora</h3>
-    <p id="frHora"></p>
-    <div id="barHora"></div>
-    <div class="clave"><span>Débil</span><span>Moderada</span><span>Fuerte</span></div>
-  </section>
-  <section id="secGente" hidden>
-    <h3 id="prGente"></h3>
-    <div class="tres" id="respuestas"><button data-v="0">No</button><button data-v="1">Llueve poco</button><button data-v="2">Llueve fuerte</button></div>
-    <p id="txGente" aria-live="polite"></p>
-  </section>
-  <section id="inamhi"></section>
-  <section id="secInunda" hidden>
-    <div class="titulo"><h3>Riesgo de inundación en Machala</h3><span id="inNivel" class="grado"></span></div>
-    <p id="inFrase"></p>
-    <div id="inDias"></div>
-    <h3 class="otro">Calles inundadas</h3>
-    <p id="inPrensa"></p>
-    <ul id="inFuentes"></ul>
-    <button id="btnCalles">Ver en el mapa</button>
-  </section>
-  <section id="secRayos" hidden>
-    <h3>Rayos</h3>
-    <p id="frRayos"></p>
-    <p id="rayoYo" hidden></p>
-    <dl id="numRayos" class="datos"></dl>
-    <div id="barRayos"></div>
-  </section>
-  <section id="secHoras" hidden>
-    <h3>Próximas 24 horas</h3>
-    <p id="fraseHoy"></p>
-    <div id="horas" tabindex="0" aria-label="Pronóstico por horas"></div>
-  </section>
-  <section id="secViaje" hidden>
-    <h3>Mi viaje</h3>
-    <div class="rango viaje"><label>Desde<select id="vjDe"></select></label><label>Hasta<select id="vjA"></select></label><label>Salida<select id="vjHora"></select></label></div>
-    <p id="frViaje"></p>
-    <ol id="paradas"></ol>
-  </section>
-  <section id="secDias" hidden><h3>7 días</h3><div id="dias"></div></section>
-  <section id="secModelos" hidden><h3 id="titModelos"></h3><div id="modelos"></div></section>
+  </div>
+
+  <div class="vista" id="vPronostico" role="tabpanel" aria-labelledby="pPronostico" hidden>
+    <section id="secHoras" hidden>
+      <h3>Próximas 24 horas</h3>
+      <p id="fraseHoy"></p>
+      <div id="horas" tabindex="0" aria-label="Pronóstico por horas"></div>
+    </section>
+    <dl id="medidas" class="medidas"></dl>
+    <section id="secDias" hidden><h3>7 días</h3><div id="dias"></div></section>
+    <section id="secViaje" hidden>
+      <h3>Mi viaje</h3>
+      <div class="rango viaje"><label>Desde<select id="vjDe"></select></label><label>Hasta<select id="vjA"></select></label><label>Salida<select id="vjHora"></select></label></div>
+      <p id="frViaje"></p>
+      <ol id="paradas"></ol>
+    </section>
+    <section id="secModelos" hidden><details class="mas"><summary id="titModelos"></summary><div id="modelos"></div></details></section>
+  </div>
+
+  <div class="vista" id="vInundaciones" role="tabpanel" aria-labelledby="pInundaciones" hidden>
+    <section>
+      <h3>Riesgo de inundación en Machala</h3>
+      <p id="inNivel" class="grado"></p>
+      <p id="inFrase"></p>
+      <div id="inDias"></div>
+    </section>
+    <section>
+      <h3>Calles inundadas</h3>
+      <p id="inPrensa"></p>
+      <ul id="inFuentes"></ul>
+      <button id="btnCalles">Ver calles en el mapa</button>
+    </section>
+  </div>
+
   <button id="btnCalificar">Calificar la app</button>
   <footer>Elaborado por Jandry</footer>
 </main>

@@ -331,7 +331,7 @@ function proximaLluvia(p) {
 const GRADOS = ["Sin actividad", "Débil", "Moderado", "Fuerte", "Extremo"];
 function pintarGrado(g) {
   $("grado").hidden = g == null;
-  if (g != null) $("grado").innerHTML = `<i aria-hidden="true">${[1, 2, 3, 4].map((n) => `<b${n <= g ? ` style="background:var(--n${n})"` : ""}></b>`).join("")}</i>${g ? "Nivel " + GRADOS[g].toLowerCase() : GRADOS[0]}`;
+  if (g != null) $("grado").innerHTML = `<i aria-hidden="true">${[1, 2, 3, 4].map((n) => `<b${n <= g ? ` style="background:var(--n${n})"` : ""}></b>`).join("")}</i><span>${g ? "Nivel " + GRADOS[g].toLowerCase() : GRADOS[0]}</span>`;
 }
 
 // los mismos datos sirven para el panel y para el informe en video
@@ -393,35 +393,30 @@ function pintarHora() {
 }
 
 /* ---------- reportes de lluvia ---------- */
-let gente = {}, mio = {};
+let gente = {}, mio = {}, vista = "Ahora";
 const yo = () => { let q = leer("yo"); if (!q) { q = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 24); guardar("yo", q); } return q; };
-// un reporte cada diez minutos: el primer minuto se puede cambiar, despues se dice cuanto falta
-function pintarReportar() {
-  const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), b = $("btnReportar");
-  b.disabled = pasa < 10 * MIN && !(pasa < MIN && k === lugar);
-  b.textContent = b.disabled ? `Podrás reportar otra vez en ${Math.ceil((10 * MIN - pasa) / MIN)} min` : pasa < MIN ? "Cambiar mi reporte" : "Reportar lluvia";
-}
+// siempre a la vista, en el mismo lugar y con el mismo titulo
+// un reporte cada diez minutos: durante el primer minuto se puede cambiar, despues se dice cuanto falta
 function pintarGente() {
-  pintarReportar();
-  // solo con la tormenta encima, y una vez por tormenta
-  const g = gente[lugar], e = estado?.lugares?.[lugar], de = Date.parse(estado?.avisos?.[lugar]?.desde || 0);
-  const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
-  $("secGente").hidden = !encima || ya;
-  if (!encima || ya) return;
-  $("prGente").textContent = `¿Está lloviendo justo ahora en ${LUGARES[lugar][0]}?`;
-  $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta nos ayuda a mejorar el pronóstico.";
+  const g = gente[lugar];
+  const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), hace = pasa < 10 * MIN, cambia = pasa < MIN && k === lugar;
+  const [rk, rv] = (leer("reporte") || "").split("|");
+  $("prGente").textContent = `Reportar lluvia en ${LUGARES[lugar][0]}`;
+  for (const b of $("respuestas").children) { b.disabled = hace && !cambia; b.setAttribute("aria-pressed", hace && k === lugar && rk === lugar && rv === b.dataset.v); }
+  const cuenta = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "";
+  $("txGente").textContent = cambia ? "Registrado. Gracias. Puedes cambiarlo durante un minuto."
+    : hace ? `${k === lugar ? "Reporte registrado" : `Reportaste en ${LUGARES[k]?.[0]}`} a las ${hhmm(t)}. Podrás reportar otra vez en ${Math.ceil((10 * MIN - pasa) / MIN)} min.`
+    : cuenta || "Responde solo si estás en la ciudad. Ayuda a corregir el pronóstico.";
 }
 async function reportar(k, v, origen = "app") {
   const r = await mandar("/api/reporte", { lugar: k, v, yo: yo(), origen });
   if (r.gente) gente[k] = r.gente;
-  if (k === lugar) $("txGente").textContent = "Registrado. Gracias.";
-  setTimeout(() => { mio[k] = r.t ? r.t * 1000 : Date.now(); pintarGente(); }, 1500);
+  mio[k] = r.t ? r.t * 1000 : Date.now(); guardar("reporte", `${k}|${v}`); pintarGente();
 }
 $("respuestas").onclick = async (e) => {
   const b = e.target.closest("button"); if (!b) return;
-  const l = $("respuestas").querySelectorAll("button"); l.forEach((x) => (x.disabled = true));
-  try { await reportar(lugar, +b.dataset.v); } catch (x) { $("txGente").textContent = "No se registró: " + x.message; }
-  l.forEach((x) => (x.disabled = false));
+  for (const x of $("respuestas").children) x.disabled = true;
+  try { await reportar(lugar, +b.dataset.v); } catch (x) { pintarGente(); $("txGente").textContent = "No se registró: " + x.message; }
 };
 const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), fetch(`/api/mio?yo=${yo()}`).then((r) => r.json())]).then(([g, m]) => {
   const { _: p, ...l } = m;
@@ -434,23 +429,21 @@ const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), 
   // al despertar el telefono la red puede tardar: se reintenta dos veces
   if ((leerGente.fallas = (leerGente.fallas || 0) + 1) <= 2) setTimeout(leerGente, 2500);
 });
-// se abre al tocar la notificacion que pregunta, o con "Reportar lluvia" (propio) en cualquier momento
+// se abre al tocar la notificacion que pregunta
 const preguntando = () => !$("velo").hidden && !!$("hResp");
-function hojaPregunta(k, propio) {
+function hojaPregunta(k) {
   if (!LUGARES[k]) return;
   if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Puedes reportar una vez cada 10 minutos." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">Omitir</button><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
-    try { await reportar(k, +b.dataset.v, propio ? "app" : "aviso"); $("hEst").textContent = propio ? "Gracias. Reporte registrado." : "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
+    try { await reportar(k, +b.dataset.v, "aviso"); $("hEst").textContent = "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
     catch (x) { $("hEst").textContent = "No se registró: " + x.message; l.forEach((x) => (x.disabled = false)); b.removeAttribute("aria-pressed"); }
   };
   $("hOmitir").onclick = cerrar;
-  if (!propio) $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
+  $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
 }
-
-$("btnReportar").onclick = () => hojaPregunta(lugar, true);
 
 // la notificacion tocada queda anotada: si el telefono abre la app sin pasarle el mensaje, la pregunta sale igual
 async function preguntaTocada() {
@@ -514,11 +507,11 @@ const cargarCalles = async () => (calles ||= await fetch("/inundables.json").the
 const diaDe = (f) => { const h = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), n = Math.round((Date.parse(f) - Date.parse(h)) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()); };
 async function pintarInunda() {
   const q = estado.inundacion, dias = (q?.dias || []).filter((d) => Date.parse(d.fin) > Date.now() || d.fecha >= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10));
-  $("secInunda").hidden = lugar !== "machala" || !dias.length || Date.now() - Date.parse(q.h_riesgo) > 12 * 3600000;
-  if ($("secInunda").hidden) return;
+  $("pInundaciones").hidden = !dias.length || Date.now() - Date.parse(q.h_riesgo) > 12 * 3600000;
+  if ($("pInundaciones").hidden) { if (vista === "Inundaciones") verVista("Ahora"); return; }
   // el encabezado resume las proximas 24 horas: la lluvia de esta noche puede contar para el dia siguiente
   const d = dias.filter((x) => Date.parse(x.ini) - Date.now() < 24 * 60 * MIN).sort((a, b) => b.nivel - a.nivel)[0] || dias[0], m = d.marea;
-  $("inNivel").textContent = RIESGO[d.nivel]; $("inNivel").className = "grado r" + d.nivel;
+  $("inNivel").textContent = "Riesgo " + RIESGO[d.nivel].toLowerCase(); $("inNivel").className = "grado r" + d.nivel; $("puntoInunda").hidden = d.nivel < 2;
   $("inFrase").textContent = d.mm < 1 ? "Sin lluvia importante en las próximas 24 horas." : `Hasta ${coma(d.mm)} mm de lluvia, sobre todo de ${hora(d.ini)} a ${hora(d.fin)}.${d.coincide ? ` Coincide con marea alta de ${coma(m.m, 1)} m a las ${hora(m.t)}, que dificulta el desagüe.` : ""}`;
   const altas = (f) => (q.mareas || []).filter((x) => x.alta && x.t.startsWith(f)).map((x) => `${hora(x.t)} (${coma(x.m, 1)} m)`).join(" y ");
   $("inDias").innerHTML = dias.map((x) => `<div><b>${diaDe(x.fecha)}</b><span class="grado r${x.nivel}">${RIESGO[x.nivel]}</span><span>${x.mm < 1 ? "Sin lluvia importante" : `${coma(x.mm)} mm`}</span><small>${altas(x.fecha) ? `Marea alta: ${altas(x.fecha)}` : ""}</small></div>`).join("");
@@ -598,7 +591,7 @@ function pintarPanel() {
   if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
     for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
     $("revision").hidden = true;
-    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "secInunda"]) $(x).hidden = true;
+    for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "masDatos"]) $(x).hidden = true;
     $("alerta").className = ""; return; }
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
   $("revision").hidden = viejo || !rv;
@@ -607,14 +600,17 @@ function pintarPanel() {
   else {
     const r = resumen(lugar);
     $("alerta").className = r.alerta ? "activa" : ""; pintarGrado(r.grado);
-    $("titular").textContent = r.titulo;
-    $("detalle").textContent = r.alerta && !r.ext ? `Lectura de las ${hhmm(estado.hora)}` : r.texto;
+    const n = LUGARES[lugar][0];
+    $("titular").textContent = r.titulo.endsWith(" " + n) ? r.titulo.slice(0, -n.length - 1).replace(/ (en|a|de)$/, "") : r.titulo;
+    $("detalle").textContent = r.texto;
+    r.filas.push(["Lectura", hhmm(estado.hora)]);
     // con la ubicacion activa tambien se dice a que distancia de la persona cayo
     const y = rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
     if (i >= 0) r.filas[i][0] = `Rayo más cercano a ${LUGARES[lugar][0]}`;
     if (y) r.filas.splice(i >= 0 ? i + 1 : r.filas.length, 0, ["Rayo más cercano a tu ubicación", `${enKm(y.km)} ${ABREV[y.donde]}`.replace(/^m/, "M")]);
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
+  $("masDatos").hidden = !$("datos").innerHTML;
   pintarHora(); pintarRayos(); pintarInamhi(); pintarInunda(); pintarViaje();
   const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
@@ -655,6 +651,20 @@ function elegir(k) {
   ponerRango(); pintarMarcas(); ponerTiempo.vivo = null; ponerTiempo(cielo.ultimo);
 }
 $("asa").onclick = () => $("panel").classList.toggle("abierto");
+
+/* ---------- pestañas ---------- */
+const VISTAS = ["Ahora", "Pronostico", "Inundaciones"];
+function verVista(v) {
+  if (v === vista) return $("panel").scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" });
+  vista = v; $("panel").scrollTop = 0;
+  for (const x of VISTAS) { $("v" + x).hidden = x !== v; $("p" + x).setAttribute("aria-selected", x === v); $("p" + x).tabIndex = x === v ? 0 : -1; }
+  if (enCalles && v !== "Inundaciones") verCalles(false);
+}
+$("pestanas").onclick = (e) => { const b = e.target.closest("button"); if (b) verVista(b.dataset.v); };
+$("pestanas").onkeydown = (e) => {
+  const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return;
+  const l = VISTAS.filter((x) => !$("p" + x).hidden), v = l[(l.indexOf(vista) + d + l.length) % l.length]; verVista(v); $("p" + v).focus();
+};
 
 // Con la app cerrada o en segundo plano no se pide nada. Abierta, solo cuando ya puede haber una imagen nueva (cada 10 min).
 async function actualizar(alEntrar) {
@@ -964,7 +974,7 @@ if ("serviceWorker" in navigator) {
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "5") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
-setInterval(actualizar, 60000); setInterval(pintarReportar, 15000);
+setInterval(actualizar, 60000); setInterval(pintarGente, 15000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });
 setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > MIN / 2) versionNueva(); }, 5 * MIN);
