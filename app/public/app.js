@@ -400,7 +400,6 @@ function pintarGente() {
   const g = gente[lugar], e = estado?.lugares?.[lugar], de = Date.parse(estado?.avisos?.[lugar]?.desde || 0);
   const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
   $("secGente").hidden = !encima || ya;
-  $("btnReportar").hidden = encima && !ya; // la pregunta ya trae las mismas opciones
   if (!encima || ya) return;
   $("prGente").textContent = `¿Está lloviendo justo ahora en ${LUGARES[lugar][0]}?`;
   $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta nos ayuda a mejorar el pronóstico.";
@@ -961,15 +960,20 @@ if (activos() && leer("version") !== "5") suscribir().catch(() => {}); // comple
 setInterval(actualizar, 60000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });
-setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > 3 * MIN) versionNueva(); }, 10 * MIN);
+setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > MIN / 2) versionNueva(); }, 5 * MIN);
+addEventListener("focus", () => versionNueva()); // en la computadora cambiar de ventana no siempre cuenta como volver a la app
 // al volver a la app se comprueba si hay una version nueva y se carga sola
-const huella = () => fetch("/app.js", { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag")).catch(() => null);
-let version0 = null, revisadaV = Date.now(); huella().then((h) => (version0 = h));
+// la version en uso se lee de la copia guardada, que es la que se cargo: si se le preguntara al servidor, una copia vieja pasaria por nueva
+const huella = (o = { method: "HEAD", cache: "no-store" }) => fetch("/app.js", o).then((r) => (r.ok && r.headers.get("etag") || "").replace(/^W\//, "")).catch(() => "");
+let version0 = "", revisadaV = 0; const enUso = huella({ cache: "force-cache" }).then((h) => (version0 = h)); enUso.then(() => versionNueva());
 async function versionNueva() {
   if (Date.now() - revisadaV < MIN) return;
   revisadaV = Date.now();
   const h = await huella();
-  if (h && version0 && h !== version0 && !andando && $("velo").hidden) location.reload();
+  if (!h || !version0 || h === version0 || andando || !$("velo").hidden) return;
+  // la version nueva tarda unos segundos en llegar a todos los servidores: si aun carga la vieja, se reintenta a los diez minutos y no sin parar
+  try { const [q, t] = (sessionStorage.getItem("cargada") || "").split("|"); if (q === h && Date.now() - t < 10 * MIN) return; sessionStorage.setItem("cargada", `${h}|${Date.now()}`); } catch { return; }
+  location.reload();
 }
 addEventListener("pageshow", (e) => { if (e.persisted) { leerGente(); preguntaTocada(); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(true); versionNueva(); entrar(false); preguntaTocada(); setTimeout(preguntaTocada, 1500); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
