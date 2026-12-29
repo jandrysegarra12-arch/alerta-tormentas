@@ -220,14 +220,14 @@ async function hojaHistorial() {
     const d = dias.get(dia) || { mm: null, z: new Map(), gente: false }; dias.set(dia, d);
     if (mm != null) d.mm = Math.max(d.mm ?? 0, mm);
     if (f?.origen === "gente") d.gente = true;
-    d.z.set(k, n); tabla.push([dia, n, f?.d || "", f?.origen === "gente" ? "Reportes de la gente" : "Prensa", f?.gente || "", f?.h ? ALTURAS[f.h] : ""]);
+    d.z.set(k, n); tabla.push([dia, n, f?.d || "", { gente: "Reportes de la gente", redes: "Redes sociales, sin confirmar" }[f?.origen] || "Prensa", f?.gente || "", f?.h ? ALTURAS[f.h] : ""]);
   };
   for (const x of c.lugares) for (const f of x.f) suma(f, x.id, x.n, c.lluvia?.[f]);
-  for (const f of filas) { const k = f.de || f.n; if (f.origen === "prensa" && dias.get(f.dia)?.z.has(k)) continue; suma(f.dia, k, f.de ? zona.get(f.de) : f.n, f.mm, f); }
+  for (const f of filas) { const k = f.de || f.n; if (f.origen !== "gente" && dias.get(f.dia)?.z.has(k)) continue; suma(f.dia, k, f.de ? zona.get(f.de) : f.n, f.mm, f); }
   const veces = new Map(); for (const d of dias.values()) for (const [k, n] of d.z) veces.set(k, { n, v: (veces.get(k)?.v || 0) + 1 });
   const top = [...veces.values()].sort((a, b) => b.v - a.v || a.n.localeCompare(b.n, "es")).slice(0, 10), mx = top[0]?.v || 1;
   const fecha = (f) => new Date(f + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }), orden = [...dias].sort((a, b) => b[0].localeCompare(a[0]));
-  hoja(`<h2 id="hojaTitulo">Historial de inundaciones</h2><p>${orden.length} días con calles inundadas en Machala, según la prensa y los reportes confirmados en la app.</p>
+  hoja(`<h2 id="hojaTitulo">Historial de inundaciones</h2><p>${orden.length} días con calles inundadas en Machala, según la prensa, las redes sociales y los reportes confirmados en la app.</p>
     <h3>Calles que más se repiten</h3><div class="filas">${top.map((x) => `<div><span>${esc(x.n)}</span><i><b style="width:${(x.v / mx) * 100}%"></b></i><span>${x.v}</span></div>`).join("")}</div><p class="notaFoto">Número de días con inundación publicada o reportada.</p>
     <h3>Por fecha</h3><ul class="coment">${orden.slice(0, 60).map(([f, d]) => `<li><small>${d.mm == null ? "Lluvia sin dato" : `${coma(d.mm, 1)} mm de lluvia`}${d.gente ? " · con reportes de la gente" : ""}</small><b>${fecha(f)}</b>\n${esc([...d.z.values()].join(", "))}</li>`).join("")}</ul>
     <p class="notaFoto">La lluvia es una estimación: promedio de 8 modelos en las 12 horas más lluviosas del día. Machala no tiene un pluviómetro con datos públicos en línea.</p>

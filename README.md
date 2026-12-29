@@ -50,7 +50,9 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Mis lugares:** hasta cinco puntos guardados solo en el dispositivo. El servidor manda el mismo aviso a todos y el teléfono comprueba si alguna calle queda a 400 m o menos de un lugar guardado.
 - **Ya bajó el agua:** quita la calle cuando lo confirman tres personas que están cerca, desde dos redes distintas como mínimo.
 - **Historial:** días y calles con inundación publicada por la prensa o confirmada por la gente, con la lluvia estimada (promedio de 8 modelos en 12 horas). Se puede descargar para Excel. No guarda datos de las personas.
-- **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia ni reporte, la app no sabe qué calle está inundada.
+- **Redes sociales:** el vigía busca en Google las publicaciones públicas de X, Facebook e Instagram de las últimas 12 horas que hablan de inundaciones en Machala y nombran un barrio o calle. Una IA separa las inundaciones de los pronósticos, campañas y noticias de otras ciudades. No entra a las redes, no guarda quién publicó y se muestran como "sin confirmar", con el enlace. No envían avisos. Cada 30 minutos si llueve o hay inundación, cada 3 horas si no; tope propio de 2 000 neuronas de IA al día. Solo se ven las publicaciones que Google ya registró, así que pueden faltar o llegar tarde.
+- **Mapa:** muestra en rojo lo reportado (prensa y redes, 12 horas; gente, 3 horas). Las calles que suelen inundarse se ven con un botón. La pestaña Inundaciones solo aparece con Machala elegida.
+- **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia, publicación ni reporte, la app no sabe qué calle está inundada.
 
 ## Privacidad y consumo
 - La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono. Al reportar una calle, el servidor solo recibe si la persona está cerca o no.

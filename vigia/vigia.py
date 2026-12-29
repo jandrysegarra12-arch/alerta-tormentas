@@ -495,7 +495,7 @@ def revisar():
     # ultima señal de lluvia en Machala: sin ella, una sola foto de calle inundada no basta
     m = estado["lugares"]["machala"]
     estado["mojada"] = int(ahora.timestamp()) if m["tope"] < -20 or m["rayos30"] or (m.get("h60") or [0])[0] >= 20 or any(f["lugar"] == "machala" and f["v"] and f["t"] > ahora.timestamp() - 2400 for f in filas) else (previo or {}).get("mojada", 0)
-    estado["inundacion"] = inundacion.actualizar(ahora, (previo or {}).get("inundacion"), api)
+    estado["inundacion"] = inundacion.actualizar(ahora, (previo or {}).get("inundacion"), api, ahora.timestamp() - estado["mojada"] < 6 * 3600)
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
     tienen = set((previo or {}).get("cuadros") or []) if (previo or {}).get("zona") == estado["zona"] else set()

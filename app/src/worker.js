@@ -481,7 +481,7 @@ async function repartir(env) {
   for (const [d, ids] of Object.entries(por)) for (let i = 0; i < ids.length; i += 5) lotes.push({ aviso: JSON.parse(d), ids: ids.slice(i, i + 5) });
   await Promise.all(lotes.map((x) => env.YO.fetch("https://interno/api/vigia/calles", { method: "POST", headers: { Authorization: "Bearer " + env.CLAVE_VIGIA }, body: JSON.stringify(x) }).then((r) => r.text()).catch((e) => console.error("reparto", e))));
 }
-// inundaciones guardadas: las que publica la prensa y las que confirma la gente. Sin datos de las personas.
+// inundaciones guardadas: las que publican la prensa y las redes, y las que confirma la gente. Sin datos de las personas.
 async function historial(env) {
   const q = await env.REPORTES.prepare("SELECT dia, calle, origen, n, h, mm FROM historial ORDER BY dia DESC LIMIT 2000").all();
   return q.results.map(({ n, ...x }) => ({ ...x, gente: n, ...nombrar(x.calle) }));
@@ -489,8 +489,8 @@ async function historial(env) {
 async function guardarHistorial(env, q) {
   if (!q) return;
   const hoy = fechaEC(Date.now() / 1000), mm = q.dias?.find((x) => x.fecha === hoy)?.mm;
-  const l = (q.noticias || []).flatMap((x) => x.lugares.filter(hayCalle).map((k) => [fechaEC(Date.parse(x.t) / 1000), k]));
-  if (l.length) await env.REPORTES.prepare("INSERT OR IGNORE INTO historial (dia, calle, origen, n, h) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), 'prensa', 0, 0 FROM json_each(?)").bind(JSON.stringify(l)).run();
+  const l = [...(q.noticias || []).map((x) => [x.t, x.lugares, "prensa"]), ...(q.redes || []).map((x) => [x.t, x.lugares.map((y) => y.id), "redes"])].flatMap(([t, ks, o]) => ks.filter(hayCalle).map((k) => [fechaEC(Date.parse(t) / 1000), k, o]));
+  if (l.length) await env.REPORTES.prepare("INSERT OR IGNORE INTO historial (dia, calle, origen, n, h) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), 0, 0 FROM json_each(?)").bind(JSON.stringify(l)).run();
   // queda la lluvia mas alta que se calculo ese dia
   if (mm != null) await env.REPORTES.prepare("UPDATE historial SET mm = ?1 WHERE dia = ?2 AND COALESCE(mm, -1) < ?1").bind(mm, hoy).run();
 }

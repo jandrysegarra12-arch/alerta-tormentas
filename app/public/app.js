@@ -503,7 +503,13 @@ function pintarInamhi() {
 /* ---------- inundaciones en Machala ---------- */
 const RIESGO = ["Bajo", "Medio", "Alto", "Muy alto"], hora = (t) => t.slice(11, 16), coma = (v, d = 0) => v.toLocaleString("es-EC", { minimumFractionDigits: d, maximumFractionDigits: d });
 let enCalles = false, calles = null, nombresCalles = [], globo = null;
-const reportadas = () => { const m = new Map(); for (const n of estado?.inundacion?.noticias || []) if (Date.now() - Date.parse(n.t) < 24 * 60 * MIN) for (const k of n.lugares) if (!m.has(k)) m.set(k, n); return m; };
+// lo publicado en la prensa y en redes en las ultimas 12 horas: { lugar: { n, t, por } }, con la publicacion mas reciente de cada uno
+const recientes = () => {
+  const m = new Map(), q = estado?.inundacion || {}, pon = (id, n, x, por) => { const t = Date.parse(x.t); if (n && Date.now() - t < 12 * 60 * MIN && !(m.get(id)?.t >= t)) m.set(id, { n, t, por }); };
+  for (const x of q.redes || []) for (const y of x.lugares) pon(y.id, y.n, x, `Según una publicación en ${x.red}, sin confirmar`);
+  for (const x of q.noticias || []) for (const k of x.lugares) pon(k, calles?.lugares.find((y) => y.id === k)?.n || x.nombres?.[k], x, `Según ${x.medio}`);
+  return m;
+};
 const ALTURAS = { 1: "Hasta el tobillo", 2: "Hasta la rodilla", 3: "Sobre la rodilla" };
 let deGente = []; // reportes con foto que ya paso la revision
 const reporteDe = (id) => deGente.find((x) => x.calle === id), haceMin = (t) => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? "ahora" : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
@@ -511,7 +517,8 @@ const cargarCalles = async () => (calles ||= await fetch("/inundables.json").the
 const diaDe = (f) => { const h = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), n = Math.round((Date.parse(f) - Date.parse(h)) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()); };
 async function pintarInunda() {
   const q = estado.inundacion, dias = (q?.dias || []).filter((d) => Date.parse(d.fin) > Date.now() || d.fecha >= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10));
-  $("pInundaciones").hidden = !dias.length || Date.now() - Date.parse(q.h_riesgo) > 12 * 3600000;
+  // todo lo de inundaciones es solo de Machala: con otra ciudad elegida no aparece
+  $("pInundaciones").hidden = lugar !== "machala" || !dias.length || Date.now() - Date.parse(q.h_riesgo) > 12 * 3600000;
   if ($("pInundaciones").hidden) { if (vista === "Inundaciones") verVista("Ahora"); return; }
   // el encabezado resume las proximas 24 horas: la lluvia de esta noche puede contar para el dia siguiente
   const d = dias.filter((x) => Date.parse(x.ini) - Date.now() < 24 * 60 * MIN).sort((a, b) => b.nivel - a.nivel)[0] || dias[0], m = d.marea;
@@ -520,11 +527,12 @@ async function pintarInunda() {
   const altas = (f) => (q.mareas || []).filter((x) => x.alta && x.t.startsWith(f)).map((x) => `${hora(x.t)} (${coma(x.m, 1)} m)`).join(" y ");
   $("inDias").innerHTML = dias.map((x) => `<div><b>${diaDe(x.fecha)}</b><span class="grado r${x.nivel}">${RIESGO[x.nivel]}</span><span>${x.mm < 1 ? "Sin lluvia importante" : `${coma(x.mm)} mm`}</span><small>${altas(x.fecha) ? `Marea alta: ${altas(x.fecha)}` : ""}</small></div>`).join("");
   let c; try { c = await cargarCalles(); } catch { $("inPrensa").textContent = ""; $("btnCalles").hidden = true; return; }
-  const r = reportadas(), nombre = (k) => c.lugares.find((x) => x.id === k)?.n, l = [...r.keys()].map(nombre).filter(Boolean), nt = (q.noticias || []).filter((n) => Date.now() - Date.parse(n.t) < 24 * 60 * MIN);
+  const vale = (h) => (n) => Date.now() - Date.parse(n.t) < h * 60 * MIN && /^https:\/\//.test(n.url), nt = (q.noticias || []).filter(vale(24)), rd = (q.redes || []).filter(vale(12));
+  const l = [...new Set(nt.flatMap((n) => n.lugares.map((k) => c.lugares.find((x) => x.id === k)?.n || n.nombres?.[k])).filter(Boolean))], lr = [...new Set(rd.flatMap((n) => n.lugares.map((x) => x.n)))];
   const mas = [...c.lugares].sort((a, b) => b.f.length - a.f.length).slice(0, 6).map((x) => x.n);
   $("btnCalles").hidden = false;
-  $("inPrensa").textContent = `${l.length ? `Reportadas en la prensa en las últimas 24 horas: ${l.join(", ")}.` : nt.length ? "La prensa reporta inundaciones en Machala, sin precisar calles." : "Sin reportes en la prensa en las últimas 24 horas."} Las que más se inundan: ${mas.join(", ")}.`;
-  $("inFuentes").innerHTML = nt.filter((n) => /^https:\/\//.test(n.url)).slice(0, 4).map((n) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.titulo)}</a><small>${esc(n.medio)}, ${hora(n.t)}</small></li>`).join("");
+  $("inPrensa").textContent = `${l.length ? `Reportadas en la prensa en las últimas 24 horas: ${l.join(", ")}.` : nt.length ? "La prensa reporta inundaciones en Machala, sin precisar calles." : "Sin reportes en la prensa en las últimas 24 horas."} ${lr.length ? `En redes sociales, últimas 12 horas, sin confirmar: ${lr.join("; ")}.` : "Sin publicaciones en redes sociales en las últimas 12 horas."} Las que más se inundan: ${mas.join(", ")}.`;
+  $("inFuentes").innerHTML = [...nt.slice(0, 4).map((n) => [n, n.titulo, n.medio]), ...rd.slice(0, 5).map((n) => [n, n.lugares.map((x) => x.n).join("; "), `Publicación en ${n.red}`])].map(([n, t, de]) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(t)}</a><small>${esc(de)}, ${hora(n.t)}</small></li>`).join("");
   pintarReportes();
   if (enCalles) datosCalles();
 }
@@ -574,11 +582,11 @@ function guardarSitios() {
   if ("caches" in window) caches.open("sitios").then((c) => c.put("/sitios", new Response(JSON.stringify(sitios.map((x) => ({ n: x.n, c: Object.keys(x.c) })))))).catch(() => {});
 }
 function pintarSitios() {
-  const prensa = [...reportadas().keys()];
+  const pub = [...recientes()];
   $("inSitios").innerHTML = sitios.map((s, i) => {
-    const g = deGente.filter((x) => s.c[x.calle] != null).sort((a, b) => s.c[a.calle] - s.c[b.calle]), z = prensa.filter((k) => s.c[k] != null).map((k) => calles?.lugares.find((q) => q.id === k)?.n).filter(Boolean);
+    const g = deGente.filter((x) => s.c[x.calle] != null).sort((a, b) => s.c[a.calle] - s.c[b.calle]), z = pub.filter(([k]) => s.c[k] != null).map(([, x]) => x.n.split(", entre ")[0]);
     const m = (id) => { const v = s.c[id]; return v < 20 ? "ahí mismo" : `a ${Math.round(v / 10) * 10} m`; };
-    const t = g.length ? g.slice(0, 2).map((x) => `${x.calleN} ${m(x.calle)}: ${ALTURAS[x.h].toLowerCase()}`).join(". ") + (g.length > 2 ? ` y ${g.length - 2} más` : "") : z.length ? `La prensa reporta inundación en ${z.slice(0, 2).join(" y ")}` : "Sin calles inundadas cerca";
+    const t = g.length ? g.slice(0, 2).map((x) => `${x.calleN} ${m(x.calle)}: ${ALTURAS[x.h].toLowerCase()}`).join(". ") + (g.length > 2 ? ` y ${g.length - 2} más` : "") : z.length ? `Inundación publicada en ${z.slice(0, 2).join(" y ")}, sin confirmar` : "Sin calles inundadas cerca";
     return `<button data-i="${i}" class="${g.length || z.length ? "mal" : ""}"><b>${esc(s.n)}</b><small>${esc(t)}</small></button>`;
   }).join("");
   $("btnSitio").hidden = sitios.length >= 5; $("txSitio").hidden = sitios.length > 0;
@@ -609,25 +617,37 @@ function kmCalle(c, la, lo) {
 $("btnReportar").onclick = () => conCalles(() => hojaCalle());
 const tramoDe = (id) => (typeof porId === "undefined" ? null : porId.get(id)) || calles?.lugares.find((x) => x.id === id && (x.l || x.p));
 function datosCalles() {
-  const r = reportadas(), f = [];
+  const r = recientes(), f = [];
   for (const x of calles.lugares) {
+    if (!usuales && !r.has(x.id)) continue;
     const p = { id: x.id, v: x.f.length, r: r.has(x.id) ? 1 : 0 };
     if (x.l) f.push({ type: "Feature", properties: p, geometry: { type: "MultiLineString", coordinates: x.l } });
     else if (x.p) f.push({ type: "Feature", properties: p, geometry: { type: "Point", coordinates: x.p } });
+  }
+  for (const id of r.keys()) {
+    const t = calles.lugares.some((x) => x.id === id) ? null : tramoDe(id); if (!t) continue;
+    f.push({ type: "Feature", properties: { id, v: 1, r: 1 }, geometry: t.l ? { type: "MultiLineString", coordinates: t.l } : { type: "Point", coordinates: t.p } });
   }
   for (const x of deGente) {
     const t = tramoDe(x.calle); if (!t) continue;
     f.push({ type: "Feature", properties: { id: x.calle, v: 1, r: 1, g: 1 }, geometry: t.l ? { type: "MultiLineString", coordinates: t.l } : { type: "Point", coordinates: t.p } });
   }
   mapa.getSource("inundables").setData({ type: "FeatureCollection", features: f });
+  const n = new Set([...r.keys(), ...deGente.map((x) => x.calle)]).size;
+  $("lyAhora").innerHTML = n ? `<i class="r3"></i>Inundadas, últimas 12 horas: ${n}` : "Sin calles inundadas en las últimas 12 horas.";
+  $("btnUsuales").setAttribute("aria-pressed", usuales); $("lyVeces").hidden = !usuales;
+  // los botones del mapa quedan siempre encima del cuadro, tenga el alto que tenga
+  $("zonaMapa").style.setProperty("--ly", `${$("leyenda").offsetHeight}px`);
   rotularCalles();
 }
+let usuales = false; // las que se inundaron otras veces se ven solo si se piden
+$("btnUsuales").onclick = () => { usuales = !usuales; globo?.remove(); datosCalles(); };
 // se rotulan primero las reportadas y las que mas se repiten; al acercar el mapa caben mas
 function rotularCalles() {
   nombresCalles.forEach((m) => m.remove()); nombresCalles = [];
   if (!enCalles) return;
-  const r = new Set([...reportadas().keys(), ...deGente.map((x) => x.calle)]), g = deGente.map((x) => ({ ...tramoDe(x.calle), id: x.calle, n: x.calleN, f: [] })), deG = new Set(g.map((x) => x.id)), puestos = [], cerca = mapa.getZoom(), minimo = cerca >= 14 ? 1 : cerca >= 13 ? 2 : 4;
-  const l = [...g, ...calles.lugares.filter((x) => !deG.has(x.id))].filter((x) => (x.l || x.p) && (r.has(x.id) || x.f.length >= minimo)).sort((a, b) => r.has(b.id) - r.has(a.id) || b.f.length - a.f.length);
+  const pub = recientes(), r = new Set([...pub.keys(), ...deGente.map((x) => x.calle)]), g = [...deGente.map((x) => ({ ...tramoDe(x.calle), id: x.calle, n: x.calleN, f: [] })), ...[...pub].filter(([id]) => !reporteDe(id) && !calles.lugares.some((x) => x.id === id)).map(([id, x]) => ({ ...tramoDe(id), id, n: x.n.split(", entre ")[0], f: [] }))], deG = new Set(g.map((x) => x.id)), puestos = [], cerca = mapa.getZoom(), minimo = cerca >= 14 ? 1 : cerca >= 13 ? 2 : 4;
+  const l = [...g, ...calles.lugares.filter((x) => !deG.has(x.id))].filter((x) => (x.l || x.p) && (r.has(x.id) || (usuales && x.f.length >= minimo))).sort((a, b) => r.has(b.id) - r.has(a.id) || b.f.length - a.f.length);
   for (const x of l) {
     const t = x.l && x.l.reduce((a, b) => (b.length > a.length ? b : a)), p = x.p || t[Math.floor(t.length / 2)], q = mapa.project(p), w = x.n.length * 3.8 + 6;
     if (puestos.some((o) => Math.abs(o.x - q.x) < o.w + w && Math.abs(o.y - q.y) < 18)) continue;
@@ -652,22 +672,26 @@ function capasCalles() {
     // primero lo que reporta la gente, luego las zonas de la prensa y, si no hay nada ahi, la calle que se toco
     const g = reporteDe(fs.find((q) => reporteDe(q.id))?.id), c = calles.lugares.find((q) => fs.some((z) => z.id === q.id)), px = (78.27 * Math.cos((lat * Math.PI) / 180)) / 2 ** mapa.getZoom();
     const t = typeof tramos !== "undefined" && tramos ? tramos.filter((q) => q.l).map((q) => ({ q, km: kmCalle(q, lat, lng) })).sort((a, b) => a.km - b.km)[0] : null, tr = t && t.km < px * 14 ? t.q : null;
-    if (!g && !c && !tr) return;
-    const n = c && reportadas().get(c.id), fe = (c?.f || []).map((q) => new Date(q + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" })), d = g ? g.d : tr && (!c || tr.de === c.id) ? tr.d : "";
-    globo = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(e.lngLat).setHTML(`<b>${esc(g ? g.calleN : c ? c.n : tr.n)}</b>${d ? `<p>${esc(may(d))}.</p>` : ""}${g?.fotos.length ? `<img src="/api/foto/${g.fotos[0]}.jpg" alt="Foto de la calle inundada">` : ""}<p>${g ? `${ALTURAS[g.h]}, ${haceMin(g.t)}, según ${g.n === 1 ? "1 persona" : `${g.n} personas`}. ` : ""}${n ? `Reportada por ${esc(n.medio)} a las ${hora(n.t)}. ` : ""}${fe.length ? `Inundaciones publicadas: ${fe.join(", ")}.` : g ? "" : "Sin inundaciones publicadas."}</p>${g ? '<button class="enGlobo" id="gVer">Ver reporte</button>' : tr && esMovil ? '<button class="enGlobo" id="gRep">Reportar esta calle</button>' : ""}`).addTo(mapa);
+    // si se toca una calle que no esta pintada, igual se dice cuando se inundo antes
+    const rs = recientes(), id = fs.find((q) => rs.has(q.id))?.id, n = rs.get(id), z = n ? calles.lugares.find((q) => q.id === id) : c || (tr && calles.lugares.find((q) => q.id === tr.de));
+    if (!g && !c && !tr && !n) return;
+    const fe = (z?.f || []).map((q) => new Date(q + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" })), d = g ? g.d : !n && tr && (!c || tr.de === c.id) ? tr.d : "";
+    globo = new maplibregl.Popup({ closeButton: false, maxWidth: "240px", anchor: "bottom" }).setLngLat(e.lngLat).setHTML(`<b>${esc(g ? g.calleN : n ? n.n : c ? c.n : tr.n)}</b>${d ? `<p>${esc(may(d))}.</p>` : ""}${g?.fotos.length ? `<img src="/api/foto/${g.fotos[0]}.jpg" alt="Foto de la calle inundada">` : ""}<p>${g ? `${ALTURAS[g.h]}, ${haceMin(g.t)}, según ${g.n === 1 ? "1 persona" : `${g.n} personas`}. ` : ""}${n ? `${esc(n.por)}, a las ${hhmm(n.t)}. ` : ""}${fe.length ? `Inundaciones publicadas: ${fe.join(", ")}.` : g || n ? "" : "Sin inundaciones publicadas."}</p>${g ? '<button class="enGlobo" id="gVer">Ver reporte</button>' : tr && esMovil ? '<button class="enGlobo" id="gRep">Reportar esta calle</button>' : ""}`).addTo(mapa);
     if ($("gVer")) $("gVer").onclick = () => { globo?.remove(); hojaReporte(g.calle); };
     if ($("gRep")) $("gRep").onclick = () => { globo?.remove(); if ($("btnReportar").disabled) avisoBreve($("txCalle").textContent); else hojaCalle(tr.id); };
-    mapa.easeTo({ center: e.lngLat, duration: QUIETO ? 0 : 400 });
+    // el globo tapa los botones en pantallas pequeñas: se esconden mientras esta abierto, y el punto baja para que quepa
+    const este = globo; document.body.classList.add("conGlobo"); globo.on("close", () => globo === este && document.body.classList.remove("conGlobo"));
+    const alto = globo.getElement().offsetHeight; mapa.easeTo({ center: e.lngLat, offset: [0, Math.min(alto / 2, mapa.getContainer().offsetHeight / 2 - 40) + 10], duration: QUIETO ? 0 : 400 });
   });
 }
 async function verCalles(si) {
   // si el mapa aun esta cargando, se abre en cuanto este listo
   if (si && !listo) { $("btnCalles").textContent = "Cargando el mapa…"; for (let i = 0; i < 75 && !listo; i++) await new Promise((r) => setTimeout(r, 200)); $("btnCalles").textContent = "Ver calles en el mapa"; if (vista !== "Inundaciones") return; }
   if (si) { try { await cargarCalles(); } catch { return; } if (!listo) return avisoBreve("El mapa no terminó de cargar. Inténtalo otra vez."); if (!mapa.getSource("inundables")) capasCalles(); parar(); conCalles(() => cargarTramos()).then(() => enCalles && datosCalles()).catch(() => {}); }
-  enCalles = si; document.body.classList.toggle("calles", si); globo?.remove();
+  enCalles = si; usuales = false; document.body.classList.toggle("calles", si); globo?.remove();
   for (const c of ["calle1", "calle2", "calle3", "calle4"]) if (mapa.getLayer(c)) mapa.setLayoutProperty(c, "visibility", si ? "visible" : "none");
   for (const c of ["nubes", "nubesSimple"]) if (mapa.getLayer(c)) mapa.setLayoutProperty(c, "visibility", si ? "none" : "visible");
-  if (si) { verRayos(false); datosCalles(); $("panel").classList.remove("abierto"); $("panel").scrollTo?.(0, 0); scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" }); mapa.fitBounds([[-79.984, -3.286], [-79.922, -3.238]], { padding: 24, duration: QUIETO ? 0 : 900 }); }
+  if (si) { verRayos(false); datosCalles(); $("panel").classList.remove("abierto"); $("panel").scrollTo?.(0, 0); scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" }); mapa.fitBounds([[-79.984, -3.286], [-79.922, -3.238]], { padding: { top: 72, left: 20, right: 20, bottom: Math.min($("leyenda").offsetHeight + 88, mapa.getContainer().offsetHeight / 2) }, duration: QUIETO ? 0 : 900 }); }
   else { nombresCalles.forEach((m) => m.remove()); nombresCalles = []; ponerTiempo.vivo = null; ponerTiempo(ahoraT); mapa[QUIETO ? "jumpTo" : "easeTo"]({ center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, duration: 700 }); }
 }
 $("btnCalles").onclick = () => verCalles(true);
