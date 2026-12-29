@@ -400,6 +400,7 @@ function pintarGente() {
   const g = gente[lugar], e = estado?.lugares?.[lugar], de = Date.parse(estado?.avisos?.[lugar]?.desde || 0);
   const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
   $("secGente").hidden = !encima || ya;
+  $("btnReportar").hidden = encima && !ya; // la pregunta ya trae las mismas opciones
   if (!encima || ya) return;
   $("prGente").textContent = `¿Está lloviendo justo ahora en ${LUGARES[lugar][0]}?`;
   $("txGente").textContent = g?.n ? `${g.si} de ${g.n} ${g.n === 1 ? "persona reporta" : "personas reportan"} lluvia en los últimos 40 minutos.` : "Responde solo si estás en la ciudad. Tu respuesta nos ayuda a mejorar el pronóstico.";
@@ -427,21 +428,23 @@ const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), 
   // al despertar el telefono la red puede tardar: se reintenta dos veces
   if ((leerGente.fallas = (leerGente.fallas || 0) + 1) <= 2) setTimeout(leerGente, 2500);
 });
-// se abre al tocar la notificacion que pregunta
+// se abre al tocar la notificacion que pregunta, o con "Reportar lluvia" (propio) en cualquier momento
 const preguntando = () => !$("velo").hidden && !!$("hResp");
-function hojaPregunta(k) {
+function hojaPregunta(k, propio) {
   if (!LUGARES[k]) return;
   if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>Tu respuesta nos ayuda a mejorar el pronóstico.</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">Omitir</button><button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button><p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Si la lluvia cambia, puedes reportar otra vez." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
-    try { await reportar(k, +b.dataset.v, "aviso"); $("hEst").textContent = "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
+    try { await reportar(k, +b.dataset.v, propio ? "app" : "aviso"); $("hEst").textContent = propio ? "Gracias. Reporte registrado." : "Gracias. Respuesta registrada."; setTimeout(cerrar, 1400); }
     catch (x) { $("hEst").textContent = "No se registró: " + x.message; l.forEach((x) => (x.disabled = false)); b.removeAttribute("aria-pressed"); }
   };
   $("hOmitir").onclick = cerrar;
-  $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
+  if (!propio) $("hNo").onclick = () => (activos() ? hojaActivar() : cerrar()); // ahi se cambia la ciudad donde vive
 }
+
+$("btnReportar").onclick = () => hojaPregunta(lugar, true);
 
 // la notificacion tocada queda anotada: si el telefono abre la app sin pasarle el mensaje, la pregunta sale igual
 async function preguntaTocada() {

@@ -251,7 +251,7 @@ p + .fichas { margin-top: 14px; }
 #inFuentes li { padding: 9px 0; border-bottom: 1px solid var(--linea); }
 #inFuentes a { color: var(--texto); font-weight: 500; text-underline-offset: 3px; }
 #inFuentes small { display: block; color: var(--suave); font-size: .88rem; }
-#btnCalles { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
+#btnCalles, #btnReportar { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
 #btnNubes, .calles #control, .calles #btnProy, .calles .ciudadM, .calles .rumbo { display: none; }
 .calles #btnNubes { display: block; }
 #leyenda { display: none; position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 24px; min-height: 48px; padding: 8px 14px; border-radius: 8px; background: var(--vidrio); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: .88rem; }
