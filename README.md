@@ -23,7 +23,7 @@ Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veí
 - Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
 
 ## Aviso por reportes y aciertos
-- **Lluvia confirmada por personas:** si al menos tres personas reportan lluvia fuerte en 40 minutos, desde dos redes distintas como mínimo y siendo mayoría, se avisa a quienes siguen esa ciudad aunque el satélite no detecte tormenta. Una vez cada 3 horas, nunca en horas de silencio ni a quien ya reportó, y no se acepta con cielo despejado.
+- **Lluvia confirmada por personas:** si al menos cinco personas reportan lluvia fuerte en 40 minutos, desde tres redes distintas como mínimo y siendo mayoría, se avisa a quienes siguen esa ciudad aunque el satélite no detecte tormenta. Una vez cada 3 horas, nunca en horas de silencio ni a quien ya reportó, y no se acepta con cielo despejado.
 - **Aciertos:** cada observación (aeropuertos y personas) guarda si la app avisaba en ese momento. La app muestra cuántas veces avisaba cuando llovió y cuántas llovió cuando avisaba, contando una hora por ciudad. Los reportes voluntarios llegan sobre todo cuando llueve, así que no es una muestra perfecta.
 
 ## Revisión con IA
@@ -38,12 +38,18 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Riesgo de inundación** (hoy y los dos días siguientes): lluvia acumulada en 12 horas, promedio de 8 modelos de Open-Meteo, más una décima parte de lo llovido en los 3 días anteriores. Bajo, Medio (10), Alto (16) y Muy alto (35). El aviso sale una vez por episodio, desde el nivel Alto y con un máximo de 12 horas de anticipación.
 - **Cómo se ajustó:** con nueve inundaciones de 2026 publicadas en la prensa. El nivel Medio cubre las nueve (71 de 359 días marcados) y el Alto cubre cinco (34 días). Son pocos casos y los mismos que sirvieron para el ajuste, así que el acierto real puede ser menor.
 - **Marea:** tabla oficial del INOCAR para Puerto Bolívar. Se informa cuando coincide con la lluvia, pero no sube el nivel, porque en esos nueve casos no mejoró el resultado.
-- **Calles inundadas:** el vigía busca noticias de las últimas 24 horas en medios conocidos (Bing Noticias y titulares de Google Noticias) y una IA extrae las calles y barrios. Solo se aceptan lugares de la lista que aparecen escritos en la noticia. No usa reportes de usuarios.
+- **Calles inundadas:** el vigía busca noticias de las últimas 24 horas en medios conocidos (Bing Noticias y titulares de Google Noticias) y una IA extrae las calles y barrios. Solo se aceptan lugares de la lista que aparecen escritos en la noticia. Se muestran aparte de los reportes de la gente.
 - **Zonas que más se inundan** (`app/public/inundables.json`): 45 calles y barrios nombrados en noticias de 2024 y 2026, con sus fechas. Cuatro no tienen ubicación en OpenStreetMap y aparecen solo en la lista.
-- **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia publicada, no hay reporte.
+- **Reportes de la gente:** cada persona envía el suyo desde el celular, con la calle, la altura del agua y una foto tomada en el momento. Se muestran durante 3 horas.
+  - Un modelo de visión (Gemma 4 en Cloudflare Workers AI) revisa la foto antes de publicarla. Rechaza calles secas, mojadas o con charcos, ríos, mar, capturas de pantalla e imágenes con texto añadido. Si no responde, no se publica nada.
+  - Se publica con una sola persona si está a menos de 1 km de la calle y hubo señales de lluvia en Machala en las últimas 8 horas. Si no, hacen falta dos personas desde redes distintas.
+  - Un reporte cada 15 minutos por persona y máximo 8 al día. Con tres fotos rechazadas no se puede reportar durante 24 horas.
+  - **Prueba:** 57 fotos, 15 de calles inundadas y 42 que no debían pasar (entre ellas una captura, un rótulo de noticiero, la foto de un monitor y un texto con órdenes para la IA). Aceptó las 15 y ninguna de las otras. Las instrucciones se ajustaron con parte de esas mismas fotos, así que en la calle puede fallar más.
+- **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia ni reporte, la app no sabe qué calle está inundada.
 
 ## Privacidad y consumo
-- La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono.
+- La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono. Al reportar una calle, el servidor solo recibe si la persona está cerca o no.
+- A las fotos se les quitan los datos ocultos (lugar, equipo, fecha) y se borran a las 24 horas. Si se reconoce una cara de cerca, la foto no se muestra.
 - Con la app cerrada no se ejecuta nada en el teléfono: las notificaciones las envía el servidor. Abierta, pide datos solo cuando puede haber una imagen nueva.
 - Para contar entradas se usa un identificador al azar por dispositivo, sin nombre ni dirección IP (solo una huella diaria que se borra a los dos días).
 

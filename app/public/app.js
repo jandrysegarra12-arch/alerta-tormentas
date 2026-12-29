@@ -424,7 +424,7 @@ const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), 
   gente = g; for (const k in l) mio[k] = Math.max(mio[k] || 0, l[k] * 1000);
   pintarGente();
   // si se le pregunto hace poco y no ha respondido, la pregunta sale al abrir la app, entre por donde entre
-  if (p && p.t * 1000 > (+leer("pregVista") || 0) && !preguntando()) hojaPregunta(p.lugar);
+  if (p && p.t * 1000 > (+leer("pregVista") || 0) && !preguntando() && !$("cCual")?.offsetParent) hojaPregunta(p.lugar); // sin tapar un reporte a medias
   leerGente.fallas = 0;
 }).catch(() => {
   // al despertar el telefono la red puede tardar: se reintenta dos veces
@@ -504,6 +504,9 @@ function pintarInamhi() {
 const RIESGO = ["Bajo", "Medio", "Alto", "Muy alto"], hora = (t) => t.slice(11, 16), coma = (v, d = 0) => v.toLocaleString("es-EC", { minimumFractionDigits: d, maximumFractionDigits: d });
 let enCalles = false, calles = null, nombresCalles = [], globo = null;
 const reportadas = () => { const m = new Map(); for (const n of estado?.inundacion?.noticias || []) if (Date.now() - Date.parse(n.t) < 24 * 60 * MIN) for (const k of n.lugares) if (!m.has(k)) m.set(k, n); return m; };
+const ALTURAS = { 1: "Hasta el tobillo", 2: "Hasta la rodilla", 3: "Sobre la rodilla" };
+let deGente = []; // reportes con foto que ya paso la revision
+const reporteDe = (id) => deGente.find((x) => x.calle === id), haceMin = (t) => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? "ahora" : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 const cargarCalles = async () => (calles ||= await fetch("/inundables.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }));
 const diaDe = (f) => { const h = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), n = Math.round((Date.parse(f) - Date.parse(h)) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()); };
 async function pintarInunda() {
@@ -512,7 +515,7 @@ async function pintarInunda() {
   if ($("pInundaciones").hidden) { if (vista === "Inundaciones") verVista("Ahora"); return; }
   // el encabezado resume las proximas 24 horas: la lluvia de esta noche puede contar para el dia siguiente
   const d = dias.filter((x) => Date.parse(x.ini) - Date.now() < 24 * 60 * MIN).sort((a, b) => b.nivel - a.nivel)[0] || dias[0], m = d.marea;
-  $("inNivel").textContent = "Riesgo " + RIESGO[d.nivel].toLowerCase(); $("inNivel").className = "grado r" + d.nivel; $("puntoInunda").hidden = d.nivel < 2;
+  $("inNivel").textContent = "Riesgo " + RIESGO[d.nivel].toLowerCase(); $("inNivel").className = "grado r" + d.nivel; $("puntoInunda").hidden = d.nivel < 2 && !deGente.length;
   $("inFrase").textContent = d.mm < 1 ? "Sin lluvia importante en las próximas 24 horas." : `Hasta ${coma(d.mm)} mm de lluvia, sobre todo de ${hora(d.ini)} a ${hora(d.fin)}.${d.coincide ? ` Coincide con marea alta de ${coma(m.m, 1)} m a las ${hora(m.t)}, que dificulta el desagüe.` : ""}`;
   const altas = (f) => (q.mareas || []).filter((x) => x.alta && x.t.startsWith(f)).map((x) => `${hora(x.t)} (${coma(x.m, 1)} m)`).join(" y ");
   $("inDias").innerHTML = dias.map((x) => `<div><b>${diaDe(x.fecha)}</b><span class="grado r${x.nivel}">${RIESGO[x.nivel]}</span><span>${x.mm < 1 ? "Sin lluvia importante" : `${coma(x.mm)} mm`}</span><small>${altas(x.fecha) ? `Marea alta: ${altas(x.fecha)}` : ""}</small></div>`).join("");
@@ -522,12 +525,104 @@ async function pintarInunda() {
   $("btnCalles").hidden = false;
   $("inPrensa").textContent = `${l.length ? `Reportadas en la prensa en las últimas 24 horas: ${l.join(", ")}.` : nt.length ? "La prensa reporta inundaciones en Machala, sin precisar calles." : "Sin reportes en la prensa en las últimas 24 horas."} Las que más se inundan: ${mas.join(", ")}.`;
   $("inFuentes").innerHTML = nt.filter((n) => /^https:\/\//.test(n.url)).slice(0, 4).map((n) => `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.titulo)}</a><small>${esc(n.medio)}, ${hora(n.t)}</small></li>`).join("");
+  pintarReportes();
   if (enCalles) datosCalles();
 }
+function pintarReportes() {
+  if (!calles) return;
+  const l = deGente.map((x) => ({ ...x, c: calles.lugares.find((q) => q.id === x.calle) })).filter((x) => x.c), t = +leer("calleT") || 0, falta = t + ESPERA - Date.now();
+  $("inGente").textContent = l.length ? "Últimas 3 horas. Fotos enviadas por la gente y revisadas por una IA." : "Sin calles reportadas en las últimas 3 horas.";
+  const h = l.map((x) => `<button data-id="${x.calle}">${x.fotos.length ? `<img src="/api/foto/${x.fotos[0]}.jpg" alt="" loading="lazy">` : "<i></i>"}<span><b>${esc(x.c.n)}</b>${ALTURAS[x.h]}<small>${haceMin(x.t)} · ${x.n === 1 ? "1 persona" : `Confirmada por ${x.n} personas`}</small></span></button>`).join("");
+  if ($("inReportes").dataset.h !== h) { $("inReportes").innerHTML = h; $("inReportes").dataset.h = h; }
+  $("btnReportar").disabled = falta > 0;
+  if (falta > 0) $("txCalle").textContent = `Podrás reportar otra vez en ${Math.ceil(falta / MIN)} min.`;
+  else if (/^Podrás/.test($("txCalle").textContent) || !$("txCalle").textContent) $("txCalle").textContent = "Pide una foto tomada en el momento.";
+}
+const leerCalles = () => fetch("/api/calles").then((r) => r.json()).then((l) => { if (!Array.isArray(l)) return; deGente = l; if (estado) pintarInunda(); }).catch(() => {});
+$("inReportes").onclick = (e) => {
+  const b = e.target.closest("button"), x = b && reporteDe(b.dataset.id); if (!x) return;
+  hoja(`<h2 id="hojaTitulo">${esc(calles.lugares.find((q) => q.id === x.calle).n)}</h2><p>${ALTURAS[x.h]}, ${haceMin(x.t)}. ${x.n === 1 ? "Reportada por 1 persona, sin confirmar por otras." : `Confirmada por ${x.n} personas.`}</p>${x.fotos.map((f) => `<img class="foto" src="/api/foto/${f}.jpg" alt="Foto de la calle inundada">`).join("") || "<p>La foto no se muestra para proteger a las personas que aparecen.</p>"}<button class="principal" id="hOk">Cerrar</button>`);
+  $("hOk").onclick = cerrar;
+};
+// distancia en km a la calle o al centro del barrio
+function kmCalle(c, la, lo) {
+  if (c.p) return kmEntre(la, lo, c.p[1], c.p[0]);
+  if (!c.l) return null;
+  const kx = 111.32 * Math.cos((la * Math.PI) / 180); let m = Infinity;
+  for (const t of c.l) for (let i = 1; i < t.length; i++) {
+    const ax = (t[i - 1][0] - lo) * kx, ay = (t[i - 1][1] - la) * 110.6, dx = (t[i][0] - t[i - 1][0]) * kx, dy = (t[i][1] - t[i - 1][1]) * 110.6;
+    const k = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    m = Math.min(m, Math.hypot(ax + k * dx, ay + k * dy));
+  }
+  return m;
+}
+// se dibuja de nuevo mas pequeña: asi pesa poco y pierde los datos ocultos (lugar, equipo)
+async function achicar(f) {
+  const u = URL.createObjectURL(f), im = new Image();
+  try {
+    await new Promise((ok, mal) => { im.onload = ok; im.onerror = () => mal(new Error("la foto no se pudo leer")); im.src = u; });
+    for (const [lado, q] of [[1024, 0.72], [900, 0.6], [720, 0.5]]) {
+      const k = Math.min(1, lado / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      const d = c.toDataURL("image/jpeg", q); c.width = c.height = 0;
+      if (d.length < 220000) return d;
+    }
+    throw new Error("la foto es demasiado grande");
+  } finally { URL.revokeObjectURL(u); }
+}
+async function hojaCalle() {
+  try { await cargarCalles(); } catch { return avisoBreve("Sin conexión. Inténtalo otra vez."); }
+  if (!esMovil) { hoja('<h2 id="hojaTitulo">Reportar calle inundada</h2><p>La foto se toma en el momento, así que se envía desde el celular. Abre la app ahí y entra en Inundaciones.</p><button class="principal" id="hOk">Entendido</button>'); $("hOk").onclick = cerrar; return; }
+  let h = 0, foto = "", sitio = null, enviando = false;
+  const orden = () => [...calles.lugares].map((c) => ({ c, km: sitio ? kmCalle(c, sitio.la, sitio.lo) : null })).sort((a, b) => (sitio ? (a.km ?? 1e3) - (b.km ?? 1e3) : 0) || a.c.n.localeCompare(b.c.n, "es", { numeric: true }));
+  hoja(`<h2 id="hojaTitulo">Reportar calle inundada</h2>
+    <div class="rango una"><label>Calle o barrio<select id="cCual"></select></label></div>
+    <p class="campo">Altura del agua</p><div class="tres" id="cAlto">${[1, 2, 3].map((i) => `<button data-h="${i}" aria-pressed="false">${ALTURAS[i]}</button>`).join("")}</div>
+    <label class="tomar" id="cTomar"><input type="file" id="cFoto" accept="image/*" capture="environment"><span>Tomar foto</span></label>
+    <p class="notaFoto">Que se vea el agua junto a llantas, bordillos o puertas. Una IA la revisa y luego la verán otras personas: evita caras y placas. Se borra a las 24 horas.</p>
+    <p class="notaFoto" id="cSitio">Buscando tu ubicación…</p>
+    <p class="resultado" id="hTxt" aria-live="polite"></p><button class="principal" id="hOk" disabled>Enviar</button><button class="segundo" id="hNo">Cancelar</button>`);
+  new MutationObserver(() => $("hTxt")?.scrollIntoView({ block: "nearest" })).observe($("hTxt"), { childList: true });
+  const cual = $("cCual"), aqui = () => $("cCual") === cual, listo = () => { $("hOk").disabled = enviando || !h || !foto || !cual.value; };
+  const llenar = () => { const v = cual.value; cual.innerHTML = '<option value="">Elegir</option>' + orden().map(({ c, km }) => `<option value="${c.id}">${esc(c.n)}${km != null && km < 1 ? " (cerca de ti)" : ""}</option>`).join(""); cual.value = v; listo(); };
+  llenar(); cual.onchange = listo;
+  $("cAlto").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; h = +b.dataset.h; for (const x of $("cAlto").children) x.setAttribute("aria-pressed", x === b); listo(); };
+  $("cFoto").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    e.target.value = ""; $("hTxt").textContent = "";
+    if (Date.now() - f.lastModified > 30 * MIN) { $("hTxt").textContent = "Esa foto no es de ahora. Toma una en este momento."; return; }
+    try { const d = await achicar(f); if (!aqui()) return; foto = d; $("cTomar").style.backgroundImage = `url(${d})`; $("cTomar").classList.add("con"); $("cTomar").lastElementChild.textContent = "Repetir foto"; }
+    catch (x) { if (aqui()) $("hTxt").textContent = x.message.replace(/^./, (q) => q.toUpperCase()) + "."; }
+    listo();
+  };
+  // la ubicacion solo se compara aqui, en el telefono: al servidor va unicamente si esta cerca o no
+  const sinSitio = () => { if (aqui()) $("cSitio").textContent = "Sin tu ubicación, el reporte se mostrará cuando otra persona lo confirme."; };
+  if (navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => {
+    if (!aqui()) return;
+    sitio = { la: p.coords.latitude, lo: p.coords.longitude, mas: Math.min(1, (p.coords.accuracy || 0) / 1000) };
+    $("cSitio").textContent = "Tu ubicación solo se usa en el teléfono para comprobar que estás cerca. No se envía."; llenar();
+    const [a] = orden(); if (!cual.value && a.km != null && a.km < 0.3) { cual.value = a.c.id; listo(); }
+  }, sinSitio, { enableHighAccuracy: true, maximumAge: MIN, timeout: 15000 }); else sinSitio();
+  $("hNo").onclick = cerrar;
+  $("hOk").onclick = async () => {
+    const c = calles.lugares.find((x) => x.id === cual.value), km = sitio && kmCalle(c, sitio.la, sitio.lo), cerca = km == null ? null : km - sitio.mas <= 1;
+    if (cerca === false) { $("hTxt").textContent = `Estás a ${enKm(km)} de ${c.n}. Solo se puede reportar una calle si estás cerca.`; return; }
+    enviando = true; listo(); $("hTxt").textContent = "Revisando la foto. Tarda unos segundos…";
+    try {
+      const r = await mandar("/api/calle", { calle: c.id, h, cerca, yo: yo(), foto: foto.split(",")[1] }, false);
+      guardar("calleT", Date.now()); deGente = r.calles || deGente; pintarInunda();
+      const t = r.visible ? "Reporte publicado. Gracias." : "Reporte recibido. Se mostrará cuando otra persona lo confirme.";
+      $("txCalle").textContent = t;
+      if (aqui()) { $("hTxt").textContent = t + (r.privado ? " La foto no se muestra porque se reconoce a una persona." : ""); $("hOk").hidden = true; $("hNo").textContent = "Cerrar"; }
+    } catch (x) { enviando = false; if (aqui()) { $("hTxt").textContent = "No se publicó: " + x.message + "."; listo(); } }
+  };
+}
+$("btnReportar").onclick = hojaCalle;
 function datosCalles() {
   const r = reportadas(), f = [];
   for (const x of calles.lugares) {
-    const p = { id: x.id, v: x.f.length, r: r.has(x.id) ? 1 : 0 };
+    const p = { id: x.id, v: x.f.length, r: r.has(x.id) || reporteDe(x.id) ? 1 : 0 };
     if (x.l) f.push({ type: "Feature", properties: p, geometry: { type: "MultiLineString", coordinates: x.l } });
     else if (x.p) f.push({ type: "Feature", properties: p, geometry: { type: "Point", coordinates: x.p } });
   }
@@ -538,7 +633,7 @@ function datosCalles() {
 function rotularCalles() {
   nombresCalles.forEach((m) => m.remove()); nombresCalles = [];
   if (!enCalles) return;
-  const r = reportadas(), puestos = [], cerca = mapa.getZoom(), minimo = cerca >= 14 ? 1 : cerca >= 13 ? 2 : 4;
+  const r = new Set([...reportadas().keys(), ...deGente.map((x) => x.calle)]), puestos = [], cerca = mapa.getZoom(), minimo = cerca >= 14 ? 1 : cerca >= 13 ? 2 : 4;
   const l = calles.lugares.filter((x) => (x.l || x.p) && (r.has(x.id) || x.f.length >= minimo)).sort((a, b) => r.has(b.id) - r.has(a.id) || b.f.length - a.f.length);
   for (const x of l) {
     const t = x.l && x.l.reduce((a, b) => (b.length > a.length ? b : a)), p = x.p || t[Math.floor(t.length / 2)], q = mapa.project(p), w = x.n.length * 3.8 + 6;
@@ -562,8 +657,8 @@ function capasCalles() {
     if (!enCalles) return;
     const { x, y } = e.point, f = mapa.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ["calle4", "calle3"] })[0]; globo?.remove();
     if (!f) return;
-    const c = calles.lugares.find((q) => q.id === f.properties.id), n = reportadas().get(c.id), fe = c.f.map((q) => new Date(q + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }));
-    globo = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(e.lngLat).setHTML(`<b>${esc(c.n)}</b><p>${n ? `Reportada por ${esc(n.medio)} a las ${hora(n.t)}. ` : ""}Inundaciones publicadas: ${fe.join(", ")}.</p>`).addTo(mapa);
+    const c = calles.lugares.find((q) => q.id === f.properties.id), n = reportadas().get(c.id), g = reporteDe(c.id), fe = c.f.map((q) => new Date(q + "T12:00").toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }));
+    globo = new maplibregl.Popup({ closeButton: false, maxWidth: "240px" }).setLngLat(e.lngLat).setHTML(`<b>${esc(c.n)}</b>${g?.fotos.length ? `<img src="/api/foto/${g.fotos[0]}.jpg" alt="Foto de la calle inundada">` : ""}<p>${g ? `${ALTURAS[g.h]}, ${haceMin(g.t)}, según ${g.n === 1 ? "1 persona" : `${g.n} personas`}. ` : ""}${n ? `Reportada por ${esc(n.medio)} a las ${hora(n.t)}. ` : ""}Inundaciones publicadas: ${fe.join(", ")}.</p>`).addTo(mapa);
     mapa.easeTo({ center: e.lngLat, duration: QUIETO ? 0 : 400 });
   });
 }
@@ -677,7 +772,7 @@ function pintarAciertos() {
 const VISTAS = ["Ahora", "Pronostico", "Inundaciones"];
 function verVista(v) {
   if (v === vista) return $("panel").scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" });
-  vista = v; $("panel").scrollTop = 0;
+  vista = v; $("panel").scrollTop = 0; if (v === "Inundaciones") leerCalles();
   for (const x of VISTAS) { $("v" + x).hidden = x !== v; $("p" + x).setAttribute("aria-selected", x === v); $("p" + x).tabIndex = x === v ? 0 : -1; }
   if (enCalles && v !== "Inundaciones") verCalles(false);
 }
@@ -691,6 +786,7 @@ $("pestanas").onkeydown = (e) => {
 async function actualizar(alEntrar) {
   if (document.hidden) return;
   if (alEntrar === true || estado?.lugares?.[lugar]?.eta === 0 || !estado) leerGente();
+  if (alEntrar === true || !estado || vista === "Inundaciones" || (new Date().getMinutes() % 5 === 0)) leerCalles();
   if (estado && Date.now() - Date.parse(estado.hora) < 9 * MIN) return;
   try {
     const n = await (await fetch("/api/estado")).json();
@@ -766,7 +862,7 @@ $("banner").onclick = () => ($("banner").hidden = true);
 
 /* ---------- mensajes superpuestos ---------- */
 const hoja = (html, medio) => { $("hojaCuerpo").innerHTML = html; $("velo").classList.toggle("medio", !!medio); $("velo").hidden = false; };
-const cerrar = () => { if (preguntando()) guardar("pregVista", Date.now()); $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
+const cerrar = () => { if (preguntando()) guardar("pregVista", Date.now()); if ($("cCual")) $("hojaCuerpo").innerHTML = ""; $("velo").hidden = true; setTimeout(pedirUbicacion, 600); };
 $("velo").onclick = (e) => { if (e.target === $("velo")) cerrar(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") cerrar(); });
 const COMPARTIR = '<svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/></svg>';
@@ -948,8 +1044,8 @@ function hojaActivar(elegidas) {
   };
 }
 
-async function mandar(ruta, datos) {
-  const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos), keepalive: true });
+async function mandar(ruta, datos, keepalive = true) { // con keepalive el navegador solo admite envios pequeños
+  const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos), keepalive });
   const d = await r.json();
   if (!r.ok) throw new Error(d.error || r.status);
   return d;
@@ -995,7 +1091,7 @@ if ("serviceWorker" in navigator) {
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "5") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
-setInterval(actualizar, 60000); setInterval(pintarGente, 15000);
+setInterval(actualizar, 60000); setInterval(() => { pintarGente(); pintarReportes(); }, 15000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });
 setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > MIN / 2) versionNueva(); }, 5 * MIN);

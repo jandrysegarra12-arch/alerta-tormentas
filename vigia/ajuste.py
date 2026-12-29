@@ -128,7 +128,7 @@ def recientes(filas, lugar, ahora, conf):
 
 
 def confirmada(filas, lugar, ahora, conf):
-    """Personas que confirman lluvia fuerte sin que haga falta el satelite, o 0. Pide tres, desde dos redes como minimo, y mayoria."""
+    """Personas que confirman lluvia fuerte sin que haga falta el satelite, o 0. Pide cinco, desde tres redes como minimo, y mayoria."""
     ult = {}
     for f in sorted(filas, key=lambda f: f["t"]):
         if f["lugar"] == lugar and f["origen"] != "aeropuerto" and 0 <= ahora - f["t"] <= 2400 and conf[f["quien"]] >= 0.4:
@@ -136,7 +136,7 @@ def confirmada(filas, lugar, ahora, conf):
     si = [f for f in ult.values() if f["v"]]
     fuerte = [f for f in si if f["v"] == 2]
     redes = {f.get("ip") for f in fuerte} - {None}
-    return len(si) if len(fuerte) >= 3 and len(redes) >= 2 and len(fuerte) * 2 > len(ult) else 0
+    return len(si) if len(fuerte) >= 5 and len(redes) >= 3 and len(fuerte) * 2 > len(ult) else 0
 
 
 def aciertos(filas):

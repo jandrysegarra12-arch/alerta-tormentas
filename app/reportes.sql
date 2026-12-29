@@ -26,3 +26,13 @@ CREATE TABLE IF NOT EXISTS conteo (dia INTEGER NOT NULL, clave TEXT NOT NULL, n 
 CREATE TABLE IF NOT EXISTS decisiones (t INTEGER NOT NULL, lugar TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (t, lugar)) WITHOUT ROWID;
 -- Ultima pregunta "¿Está lloviendo?" enviada a cada dispositivo: si no la ha respondido, sale al abrir la app.
 CREATE TABLE IF NOT EXISTS preguntas (quien TEXT PRIMARY KEY, lugar TEXT NOT NULL, t INTEGER NOT NULL) WITHOUT ROWID;
+-- Calles inundadas: cada persona envia la suya con una foto. La foto se borra a las 24 horas y el resto a los 30 dias.
+CREATE TABLE IF NOT EXISTS calles (
+  id TEXT PRIMARY KEY, calle TEXT NOT NULL, quien TEXT NOT NULL, ip TEXT, t INTEGER NOT NULL,
+  h INTEGER NOT NULL,        -- 1 tobillo, 2 rodilla, 3 mas arriba
+  estado INTEGER NOT NULL,   -- 0 rechazada, 1 aceptada, 2 borrada, 3 en revision, 4 persona bloqueada
+  seguro INTEGER NOT NULL,   -- 1 si estaba junto a la calle y habia llovido: se muestra con una sola persona
+  privado INTEGER NOT NULL, nota TEXT, foto BLOB
+);
+CREATE INDEX IF NOT EXISTS calles_hora ON calles (t);
+CREATE INDEX IF NOT EXISTS calles_quien ON calles (quien);

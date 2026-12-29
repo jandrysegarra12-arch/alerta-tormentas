@@ -35,6 +35,8 @@ async function abrirPanel() {
     <h3>Dispositivos, 30 días</h3>${filas(d.equipos.map((x) => [`${x.equipo}`, x.n]).sort((a, b) => b[1] - a[1]))}<p>Con la app instalada: ${num(d.equipos.reduce((q, x) => q + x.inst, 0))} de ${num(d.equipos.reduce((q, x) => q + x.n, 0))}.</p>
     <h3>Reportes de lluvia, 7 días</h3>
     <dl class="datos">${dato("Respuestas", num(d.reportes.n))}${dato("Personas", num(d.reportes.g))}${dato("Dijeron que sí", num(d.reportes.si))}</dl>
+    <h3>Calles inundadas, 24 horas</h3>
+    ${d.calles.length ? `<ul class="coment" id="pCalles">${d.calles.map((x) => `<li><small>${cuando(x.t)} · ${x.estado ? (x.seguro ? "Publicada" : "Se muestra con dos personas") : "Rechazada por la IA"}</small><b>${esc(x.calle.replace(/-/g, " "))}</b>, ${ALTURAS[x.h].toLowerCase()}. ${esc(x.nota || "")}${x.con ? `<img class="foto" src="/api/foto/${x.id}.jpg" alt="Foto enviada" loading="lazy">` : ""}<div class="dos"><button data-id="${x.id}">Borrar</button><button data-id="${x.id}" data-b="1">Borrar y bloquear</button></div></li>`).join("")}</ul>` : "<p>Sin reportes.</p>"}
     <h3>Revisiones de la IA</h3>
     <dl class="datos">${dato("Hoy", num(c("ia:revisiones", "hoy")))}${dato("Últimos 7 días", num(c("ia:revisiones")), c("ia:fallos") ? `${num(c("ia:fallos"))} fallaron` : "")}${dato("Cuota gratis de hoy", `${Math.min(100, Math.round(c("ia:neuronas", "hoy") / 100))} %`)}</dl>
     ${d.decisiones.length ? `<ul class="coment">${d.decisiones.map((x) => `<li><small>${esc(nombre(x.lugar))} · ${cuando(x.t)} · ${x.si} de ${x.n} dijeron que llueve</small><b>${QUE[x.decision] || ""} (seguridad ${x.confianza} %)</b> ${esc(x.texto)}<details><summary>Cómo lo pensó</summary>${esc(x.analisis || "")}</details></li>`).join("")}</ul>` : "<p>Aún no ha hecho falta ninguna.</p>"}
@@ -42,6 +44,13 @@ async function abrirPanel() {
     ${s ? `<dl class="datos">${dato("Última revisión", `hace ${min} min`)}${dato("Imagen del satélite", hhmm(s.imagen))}${dato("Rayos", s.rayos ? "Bien" : "Sin dato")}${dato("INAMHI", s.inamhi ? "Bien" : "Sin conexión")}${dato("Aeropuertos", `${s.aeropuertos} de 2`)}${dato("Casos aprendidos", num(s.ajuste?.n))}</dl>` : "<p>Sin datos del servidor.</p>"}
     <button class="principal" id="hOk">Cerrar</button>`);
   $("hOk").onclick = cerrar;
+  if ($("pCalles")) $("pCalles").onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.b && b.textContent !== "Toca otra vez para bloquear") { b.textContent = "Toca otra vez para bloquear"; return; }
+    b.disabled = true;
+    const r = await fetch("/api/moderar", { method: "POST", headers: { Authorization: "Bearer " + leer("panel"), "Content-Type": "application/json" }, body: JSON.stringify({ id: b.dataset.id, bloquear: !!b.dataset.b }) }).catch(() => null);
+    if (r?.ok) { b.closest("li").innerHTML = `<small>${b.dataset.b ? "Borrado. Ese dispositivo ya no puede reportar durante 30 días." : "Borrado."}</small>`; leerCalles(); } else { b.disabled = false; b.textContent = "No se pudo. Reintentar"; }
+  };
   document.querySelector(".barras.dias").onclick = (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const x = dias[b.dataset.i];

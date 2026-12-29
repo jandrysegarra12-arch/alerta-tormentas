@@ -292,7 +292,7 @@ h2#titular { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.01em; }
 #barHora div { border: 0; border-radius: 6px; background: #23282c; overflow: hidden; }
 #barHora i { border-radius: 6px; }
 .tres { grid-template-columns: repeat(3, 1fr); }
-.tres button, #btnCalles, #btnInforme, #btnInvitar { border: 0; border-radius: 12px; background: #2a3035; min-height: 48px; }
+.tres button, #btnCalles, #btnReportar, #btnInforme, #btnInvitar { border: 0; border-radius: 12px; background: #2a3035; min-height: 48px; }
 .tres button { font-size: .97rem; line-height: 1.15; }
 .tres button:disabled:not([aria-pressed="true"]) { opacity: .45; }
 .tres button[aria-pressed="true"] { opacity: 1; }
@@ -315,7 +315,20 @@ p#inNivel { margin-top: 8px; font-size: 1.5rem; line-height: 1.15; } #inNivel::b
   #panel, #panel.abierto { padding: 20px 16px 24px; border-radius: 0; scrollbar-width: thin; scrollbar-color: #3a4146 transparent; }
   #pestanas { top: -20px; margin: 0 -16px; padding: 12px 16px; }
   #pestanas button:hover:not([aria-selected="true"]) { background: #22272b; }
-  .tres button:hover:not(:disabled):not([aria-pressed="true"]), #btnCalles:hover, #btnInforme:hover, #btnInvitar:hover { background: #343b41; }
+  .tres button:hover:not(:disabled):not([aria-pressed="true"]), #btnCalles:hover, #btnReportar:hover:not(:disabled), #btnInforme:hover, #btnInvitar:hover { background: #343b41; }
 }
 @media (max-width: 385px) { #pestanas button { padding: 0 6px; font-size: .97rem; } }
 a.principal, a.segundo { display: grid; place-items: center; text-decoration: none; }
+#btnReportar { width: 100%; margin-top: 12px; font-weight: 600; } #btnReportar:disabled { opacity: .45; }
+#txCalle { margin: 8px 0 0; font-size: .92rem; }
+#inReportes button { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--linea); background: none; text-align: left; }
+#inReportes img, #inReportes i { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: #23282c; }
+#inReportes b { display: block; font-size: 1.05rem; } #inReportes small { display: block; color: var(--suave); font-size: .88rem; }
+.hoja .foto { display: block; width: 100%; max-height: 60dvh; object-fit: contain; border-radius: 10px; margin-top: 12px; background: var(--fondo); }
+.rango.una { grid-template-columns: 1fr; } .hoja .campo { margin: 14px 0 0; font-size: .9rem; } .hoja .tres { margin-top: 4px; }
+.tomar { position: relative; display: grid; place-items: center; height: 170px; margin-top: 14px; border: 1.5px dashed #59636a; border-radius: 12px; background: var(--fondo) center/cover; font-weight: 600; cursor: pointer; overflow: hidden; }
+.tomar input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.tomar.con { border-style: solid; place-items: end center; } .tomar.con span { margin-bottom: 10px; padding: 6px 14px; border-radius: 8px; background: #000b; pointer-events: none; }
+.hoja .notaFoto { font-size: .9rem; margin: 8px 0 0; }
+.maplibregl-popup-content img { display: block; width: 100%; max-height: 130px; object-fit: cover; border-radius: 6px; margin: 6px 0; }
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; } .dos button { min-height: 42px; border: 0; border-radius: 10px; background: #2a3035; font-weight: 600; }
