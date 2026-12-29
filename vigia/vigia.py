@@ -20,6 +20,7 @@ import fuentes
 import comunicados
 import inundacion
 import ajuste
+import resumen
 import revisor
 import satelite as sat
 from analisis import EN_RUTA, LUGARES, a_pixel, evaluar, flujo, mm_hora, tormentas
@@ -434,6 +435,9 @@ def decidir_avisos(estado, previo, ahora):
                 ri = next((x for x in inu.get("dias") or [] if x["fecha"] == hoy), None) if k == "machala" else None
                 if ri and ri["nivel"] >= 2:
                     envios[-1]["texto"] += f" Riesgo {inundacion.NOMBRES[ri['nivel']].lower()} de inundación."
+                # en Machala, el resumen completo: lluvia, marea, calles, clases y luz
+                if k == "machala" and (estado.get("hoy") or {}).get("fecha") == hoy:
+                    envios[-1].update(titulo=f"Hoy en Machala: {cuanto(estado['hoy']['mm'])}", texto=estado["hoy"]["texto"])
     estado["avisos"], estado["resumen"] = mem, dia
     return envios
 
@@ -513,6 +517,10 @@ def revisar():
     ya = (previo or {}).get("inundacion") or {}
     estado["comunicados"] = comunicados.actualizar(ahora, (previo or {}).get("comunicados"), api, ahora.timestamp() - estado["mojada"] < 12 * 3600,
                                                    libre=all(ya.get(h) == estado["inundacion"].get(h) for h in ("h_redes", "h_noticias")))
+    try:
+        estado["hoy"] = resumen.actualizar(estado, ahora)
+    except Exception as e:
+        print("resumen no disponible:", repr(e))
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
     tienen = set((previo or {}).get("cuadros") or []) if (previo or {}).get("zona") == estado["zona"] else set()
@@ -538,12 +546,12 @@ def revisar():
         for u in api("/api/vigia/suscriptores"):
             lote += [dict(id=u["id"], tipo=t) for t in para(u, envios, ahora.astimezone(EC).hour)]
         lugares = {k: {q: e.get(q) for q in ("tipo", "clase", "activa", "nivel", "nombre", "titulo", "texto", "frase", "ini", "fin", "abierto", "rayos30", "rayo_km")} for k, e in estado["lugares"].items()}
-        resumen = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
+        del_dia = {e["lugar"]: e for e in envios if e["tipo"] == "resumen"}
         inamhi = {e["lugar"]: e for e in envios if e["tipo"] == "inamhi"}
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}
         rayo, pregunta, inunda, gente = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta", "inunda", "gente"))
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(clases=[e for e in envios if e["tipo"] == "clases"], luz=[e for e in envios if e["tipo"] == "luz"], lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, gente=gente, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(clases=[e for e in envios if e["tipo"] == "clases"], luz=[e for e in envios if e["tipo"] == "luz"], lugares=lugares, resumen=del_dia, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, gente=gente, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

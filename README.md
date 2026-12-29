@@ -54,6 +54,12 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Mapa:** muestra en rojo lo reportado (prensa y redes, 12 horas; gente, 3 horas). Las calles que suelen inundarse se ven con un botón. La pestaña Inundaciones solo aparece con Machala elegida.
 - **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia, publicación ni reporte, la app no sabe qué calle está inundada.
 
+## Resumen del día y preguntas
+
+- **Hoy en Machala** (`vigia/resumen.py`): junta en un texto corto la lluvia que falta por caer, el riesgo de inundación, la marea alta si coincide con la lluvia, clases, cortes de luz, calles con agua y la advertencia del INAMHI. Lo que no tiene novedad se omite. Es también el texto de la notificación de la mañana. Lo arma el código: se probó a redactarlo con IA y no mejoraba.
+- **Preguntar a la app** (`/api/preguntar`): una IA responde solo con los datos de la ciudad elegida, y se le envían nada más los del tema preguntado. El servidor descarta cualquier respuesta con un número que no esté en esos datos o que dé consejos. Si preguntan si algo es seguro, se muestran los datos sin opinar.
+- **Límites:** 10 preguntas al día por dispositivo y un tope diario común, aparte de la cuota de los avisos. Las preguntas no se guardan, solo cuántas hizo cada dispositivo ese día.
+
 ## Clases y luz en Machala
 
 Aparece en la pestaña Ahora solo con Machala elegida. Código en `vigia/comunicados.py`.

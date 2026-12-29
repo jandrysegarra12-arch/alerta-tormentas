@@ -364,3 +364,8 @@ a.principal, a.segundo { display: grid; place-items: center; text-decoration: no
 .hoja p.campo { min-height: 0; padding: 12px 0 6px; }
 
 #secAvisos h3 + .fuentes + h3 { margin-top: 20px; } #secAvisos b { display: block; font-weight: 600; } #secAvisos small a { color: inherit; text-decoration: underline; }
+.ejemplos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ejemplos button { min-height: 42px; padding: 0 13px; border: 1px solid #4a5257; border-radius: 9px; background: none; font-size: .94rem; }
+.hoja .respuesta { margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--fondo); font-size: 1.06rem; color: var(--texto); }
+#pResp.suave { margin-top: 16px; }
+#hoyHora { margin-top: 6px; }

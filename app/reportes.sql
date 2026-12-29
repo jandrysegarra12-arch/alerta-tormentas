@@ -47,3 +47,7 @@ CREATE TABLE IF NOT EXISTS historial (
   n INTEGER NOT NULL, h INTEGER NOT NULL, mm REAL,              -- personas, altura del agua y lluvia estimada en 12 horas
   PRIMARY KEY (dia, calle, origen)
 ) WITHOUT ROWID;
+-- Preguntar a la app: solo cuantas hizo cada dispositivo ese dia, no que pregunto. Se borra a los dos dias.
+CREATE TABLE IF NOT EXISTS consultas (dia INTEGER NOT NULL, quien TEXT NOT NULL, ip TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (dia, quien, ip)) WITHOUT ROWID;
+-- Respuestas de los ultimos minutos, por huella de la pregunta: si alguien repite la misma, no se gasta IA otra vez.
+CREATE TABLE IF NOT EXISTS respuestas (k TEXT PRIMARY KEY, t INTEGER NOT NULL, r TEXT NOT NULL) WITHOUT ROWID;

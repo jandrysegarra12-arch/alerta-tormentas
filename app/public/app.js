@@ -533,6 +533,36 @@ function pintarAvisos() {
   const h = [q.h_clases, q.h_luz].filter(Boolean).sort()[0];
   $("avHora").textContent = `Prensa y redes, leídas por una IA. Los cortes se muestran 6 horas. Revisado a las ${hhmm(h)}.`;
 }
+/* ---------- preguntar a la app: responde una IA del servidor, solo con los datos de la ciudad ---------- */
+const EJEMPLOS = () => (lugar === "machala" ? ["¿Va a llover en la tarde?", "¿Hay clases mañana?", "¿Dónde hay agua?", "¿A qué hora es la marea alta?"] : ["¿Va a llover en la tarde?", "¿Qué día llueve menos?", "¿Hay tormenta cerca?"]);
+function hojaPreguntar() {
+  let espera = false;
+  hoja(`<h2 id="hojaTitulo">Preguntar a la app</h2><p>Sobre ${LUGARES[lugar][0]}: lluvia, tormentas y temperatura${lugar === "machala" ? ", inundaciones, mareas, clases y luz" : ""}.</p>
+    <form id="pForma"><label class="comentario">Tu pregunta<input type="text" id="pTexto" maxlength="160" enterkeyhint="send" autocomplete="off" placeholder="¿Va a llover a las 5?"></label></form>
+    <div class="ejemplos" id="pEj">${EJEMPLOS().map((x) => `<button type="button">${x}</button>`).join("")}</div>
+    <p id="pResp" aria-live="polite" hidden></p><p class="notaFoto" id="pNota">Responde una IA con los datos de la app y puede equivocarse. Tu pregunta no se guarda. Hasta 10 al día.</p>
+    <button class="principal" id="hOk" disabled>Preguntar</button><button class="segundo" id="hNo">Cerrar</button>`);
+  const campo = $("pTexto"), resp = $("pResp"), aqui = () => $("pTexto") === campo, listo = () => { $("hOk").disabled = espera || campo.value.trim().length < 3; };
+  const enviar = async () => {
+    const q = campo.value.trim(); if (espera || q.length < 3) return;
+    espera = true; listo(); campo.blur(); resp.hidden = false; resp.className = "suave"; resp.textContent = "Buscando en los datos…";
+    try {
+      const r = await mandar("/api/preguntar", { lugar, q, yo: yo() }, false); if (!aqui()) return;
+      resp.className = "respuesta"; resp.textContent = r.respuesta;
+      $("pNota").textContent = `Datos de ${LUGARES[r.lugar][0]} de las ${hhmm(r.hora)}. ${r.quedan ? `Te ${r.quedan === 1 ? "queda 1 pregunta" : `quedan ${r.quedan} preguntas`} hoy.` : "Era tu última pregunta de hoy."} La IA puede equivocarse.`;
+    } catch (e) { if (aqui()) { resp.className = "suave"; resp.textContent = may(/fetch|network|load/i.test(e.message) ? "sin conexión. Inténtalo otra vez" : e.message) + "."; } }
+    finally { espera = false; if (aqui()) { listo(); resp.scrollIntoView({ block: "nearest" }); } }
+  };
+  campo.oninput = listo; $("pForma").onsubmit = (e) => { e.preventDefault(); enviar(); }; $("hOk").onclick = enviar; $("hNo").onclick = cerrar;
+  $("pEj").onclick = (e) => { const b = e.target.closest("button"); if (b) { campo.value = b.textContent; enviar(); } };
+}
+$("btnPreguntar").onclick = hojaPreguntar;
+// resumen del dia, solo de Machala: lo escribe el vigia con los mismos datos de la app
+function pintarHoy() {
+  const q = estado.hoy, hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+  $("secHoy").hidden = lugar !== "machala" || !q || q.fecha !== hoy || Date.now() - Date.parse(q.t) > 180 * MIN;
+  if (!$("secHoy").hidden) { $("txHoy").textContent = q.texto; $("hoyHora").textContent = `Actualizado a las ${hhmm(q.t)}.`; }
+}
 async function pintarInunda() {
   const q = estado.inundacion, dias = (q?.dias || []).filter((d) => Date.parse(d.fin) > Date.now() || d.fecha >= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10));
   // todo lo de inundaciones es solo de Machala: con otra ciudad elegida no aparece
@@ -749,7 +779,7 @@ function pintarPanel() {
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
   $("masDatos").hidden = !$("datos").innerHTML;
-  pintarAciertos(); pintarHora(); pintarRayos(); pintarInamhi(); pintarAvisos(); pintarInunda(); pintarViaje();
+  pintarAciertos(); pintarHora(); pintarRayos(); pintarInamhi(); pintarHoy(); $("txPreguntar").textContent = EJEMPLOS().slice(0, 3).join(" "); pintarAvisos(); pintarInunda(); pintarViaje();
   const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
