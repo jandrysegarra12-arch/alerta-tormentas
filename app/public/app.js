@@ -515,6 +515,24 @@ let deGente = []; // reportes con foto que ya paso la revision
 const reporteDe = (id) => deGente.find((x) => x.calle === id), haceMin = (t) => { const m = Math.max(0, Math.round((Date.now() / 1000 - t) / 60)); return m < 1 ? "ahora" : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 const cargarCalles = async () => (calles ||= await fetch("/inundables.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }));
 const diaDe = (f) => { const h = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), n = Math.round((Date.parse(f) - Date.parse(h)) / 86400000); return n === 0 ? "Hoy" : n === 1 ? "Mañana" : new Date(f + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase()); };
+// clases suspendidas y cortes de luz: solo de Machala
+function pintarAvisos() {
+  const q = estado.comunicados, vieja = (t) => !t || Date.now() - Date.parse(t) > 6 * 60 * MIN;
+  $("secAvisos").hidden = lugar !== "machala" || !q || (vieja(q.h_clases) && vieja(q.h_luz));
+  if ($("secAvisos").hidden) return;
+  const de = (l) => l.filter((x) => /^https:\/\//.test(x.url)).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.de)}${x.t.length > 10 ? `, ${hora(x.t)}` : ""}</a>`).join(" · "), fila = (t, d, p) => `<li><b>${esc(t)}</b>${d ? `${esc(d)} ` : ""}${p ? `<small>${p}</small>` : ""}</li>`;
+  $("avClases").innerHTML = (q.ver || []).map((x) => fila(x.titulo, x.texto, `${x.confirmado ? "" : "Sin confirmar. "}${de(x.fuentes)}`)).join("") || fila("Sin avisos de suspensión", "", "");
+  $("avClases").innerHTML += '<li><a href="https://www.facebook.com/utmach1969" target="_blank" rel="noopener">Cuenta oficial de la UTMACH</a></li>';
+  // de cada lugar sin luz, la publicacion mas reciente
+  const l = (q.luz || []).filter((x) => x.tipo === "programado" ? Date.parse(x.fecha + "T23:59:00-05:00") > Date.now() : Date.now() - Date.parse(x.t) < 6 * 60 * MIN), sin = new Map(), cortes = l.filter((x) => x.tipo === "corte");
+  for (const x of cortes) for (const y of x.lugares.length ? x.lugares : [{ id: "", n: "Machala, sin precisar sector" }]) if (!sin.has(y.id)) sin.set(y.id, y.n);
+  if (sin.size > 1) sin.delete("");
+  $("avLuz").innerHTML = l.filter((x) => x.tipo === "programado").map((x) => fila("Corte programado", `${may(diaDe(x.fecha))}${x.desde ? `, ${x.hasta ? `de ${x.desde} a ${x.hasta}` : `desde las ${x.desde}`}` : ""}: ${x.lugares.map((y) => y.n).join("; ") || "sin precisar sector"}.`, `${x.seria ? "" : "Sin confirmar. "}${de([x])}`)).join("")
+    + (sin.size ? fila("Sin luz, según publicaciones", `${[...sin.values()].join("; ")}.`, `Sin confirmar. ${de(cortes.slice(0, 4))}`) : "")
+    + l.filter((x) => x.tipo === "repuesto").slice(0, 1).map((x) => fila("La luz volvió, según publicaciones", `${x.lugares.map((y) => y.n).join("; ") || "Sin precisar sector"}.`, de([x]))).join("") || fila("Sin cortes publicados", "", "");
+  const h = [q.h_clases, q.h_luz].filter(Boolean).sort()[0];
+  $("avHora").textContent = `Prensa y redes, leídas por una IA. Los cortes se muestran 6 horas. Revisado a las ${hhmm(h)}.`;
+}
 async function pintarInunda() {
   const q = estado.inundacion, dias = (q?.dias || []).filter((d) => Date.parse(d.fin) > Date.now() || d.fecha >= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10));
   // todo lo de inundaciones es solo de Machala: con otra ciudad elegida no aparece
@@ -731,7 +749,7 @@ function pintarPanel() {
     $("datos").innerHTML = r.filas.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join("");
   }
   $("masDatos").hidden = !$("datos").innerHTML;
-  pintarAciertos(); pintarHora(); pintarRayos(); pintarInamhi(); pintarInunda(); pintarViaje();
+  pintarAciertos(); pintarHora(); pintarRayos(); pintarInamhi(); pintarAvisos(); pintarInunda(); pintarViaje();
   const p = estado.pronostico?.[lugar], hay = p?.temps?.length >= 168;
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
@@ -1026,6 +1044,8 @@ function hojaActivar(elegidas) {
     <label class="campo"><span>Rayo cercano<small>A 5 km o menos del centro de la ciudad</small></span><input type="checkbox" id="hRay"${leer("rayo") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Preguntarme si está lloviendo<small>Una vez por tormenta, cuando está sobre tu ciudad</small></span><input type="checkbox" id="hPre"${leer("preguntas") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Calles inundadas en Machala<small>Cuando dos personas confirman la misma calle con foto</small></span><input type="checkbox" id="hCal"${leer("avisoCalles") === "0" ? "" : " checked"}></label>
+    <label class="campo"><span>Clases suspendidas en Machala<small>UTMACH y planteles, cuando lo publica un medio conocido o coinciden dos publicaciones</small></span><input type="checkbox" id="hCla"${leer("avisoClases") === "0" ? "" : " checked"}></label>
+    <label class="campo"><span>Cortes de luz programados en Machala<small>Los que publica la prensa, con fecha y sector</small></span><input type="checkbox" id="hLuz"${leer("avisoLuz") === "0" ? "" : " checked"}></label>
     <div class="campo" id="cCasa"><span>Vivo en<small>La pregunta es sobre esta ciudad</small></span><span class="horas2"><select id="hCasa" aria-label="Ciudad donde vivo">${Object.entries(LUGARES).map(([k, v]) => `<option value="${k}"${k === gustos().casa ? " selected" : ""}>${v[0]}</option>`).join("")}</select></span></div>
     <label class="campo"><span>Horas de silencio<small>Solo pasan tormentas fuertes y advertencias del INAMHI</small></span><input type="checkbox" id="hSil"${silencio() ? " checked" : ""}></label>
     <div class="campo" id="cSil"><span>De noche</span><span class="horas2"><select id="hS1" aria-label="Desde">${[19, 20, 21, 22, 23, 0].map((h) => `<option value="${h}"${h === (silencio() || [22])[0] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select>a<select id="hS2" aria-label="Hasta">${[5, 6, 7, 8].map((h) => `<option value="${h}"${h === (silencio() || [0, 6])[1] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select></span></div>
@@ -1040,7 +1060,7 @@ function hojaActivar(elegidas) {
     // El permiso se pide directo en el toque: iPhone lo exige asi.
     const permiso = Notification.requestPermission();
     aplicar(); guardar("minimo", $("hMin").checked ? "3" : "2"); guardar("resumen", $("hRes").checked ? "1" : "0");
-    guardar("rayo", $("hRay").checked ? "1" : "0"); guardar("preguntas", $("hPre").checked ? "1" : "0"); guardar("avisoCalles", $("hCal").checked ? "1" : "0"); guardar("casa", $("hCasa").value); guardar("silencio", $("hSil").checked ? `${$("hS1").value},${$("hS2").value}` : "");
+    guardar("rayo", $("hRay").checked ? "1" : "0"); guardar("preguntas", $("hPre").checked ? "1" : "0"); guardar("avisoCalles", $("hCal").checked ? "1" : "0"); guardar("avisoClases", $("hCla").checked ? "1" : "0"); guardar("avisoLuz", $("hLuz").checked ? "1" : "0"); guardar("casa", $("hCasa").value); guardar("silencio", $("hSil").checked ? `${$("hS1").value},${$("hS2").value}` : "");
     $("hSi").disabled = terminarPermiso.ocupado = true; decir("Un momento…");
     // Edge y Chrome a veces no abren la pregunta: solo dejan una campana en la barra de direcciones
     const espera = setTimeout(() => { if (Notification.permission === "default") decir(esMovil ? "Elige Permitir en la pregunta del navegador." : "Elige Permitir en la pregunta del navegador. Si no aparece, toca la campana en la barra de direcciones."); }, 1500);
@@ -1081,7 +1101,7 @@ async function mandar(ruta, datos, keepalive = true) { // con keepalive el naveg
 }
 // silencio nocturno guardado como "22,6"
 const silencio = () => { const h = (leer("silencio") || "").split(",").map(Number); return h.length === 2 && h[0] !== h[1] ? h : null; };
-const gustos = () => ({ rayo: leer("rayo") !== "0", preguntas: leer("preguntas") !== "0", calles: leer("avisoCalles") !== "0", casa: LUGARES[leer("casa")] ? leer("casa") : mias[0], silencio: silencio() });
+const gustos = () => ({ rayo: leer("rayo") !== "0", preguntas: leer("preguntas") !== "0", calles: leer("avisoCalles") !== "0", clases: leer("avisoClases") !== "0", luz: leer("avisoLuz") !== "0", casa: LUGARES[leer("casa")] ? leer("casa") : mias[0], silencio: silencio() });
 async function suscribir() {
   const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, mal) => setTimeout(() => mal(new Error("recarga la página e inténtalo otra vez")), 10000))]);
   let s = await reg.pushManager.getSubscription();
@@ -1092,7 +1112,7 @@ async function suscribir() {
   const r = await mandar("/api/suscribir", { sub: s.toJSON(), lugares: mias, minimo: +(leer("minimo") || 2), resumen: leer("resumen") !== "0", ...gustos() });
   if (r.yo) guardar("yo", r.yo);
   if (r.panel) { guardar("panel", r.panel); verPanel(); }
-  guardar("suscrito", "1"); guardar("version", "6"); marcarPunto();
+  guardar("suscrito", "1"); guardar("version", "7"); marcarPunto();
   return r;
 }
 const marcarPunto = () => { $("punto").hidden = !!leer("suscrito"); };
@@ -1120,7 +1140,7 @@ if ("serviceWorker" in navigator) {
   });
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
-if (activos() && leer("version") !== "6") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
+if (activos() && leer("version") !== "7") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000); setInterval(() => { pintarGente(); pintarReportes(); }, 15000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });

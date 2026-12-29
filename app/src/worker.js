@@ -359,6 +359,16 @@ async function mirarFoto(env, b64) {
   if (!j?.agua || !j.lugar) throw new Error("respuesta incompleta");
   return j;
 }
+// comunicados que se publican como imagen (pagina de la UTMACH): devuelve el texto escrito en ella
+async function leerImagen(req, env) {
+  const d = await cuerpoJson(req, 3e6), u = await env.REPORTES.prepare("SELECT n FROM conteo WHERE dia = ? AND clave = 'ia:neuronas'").bind(diaEC()).first();
+  if (!env.AI || u?.n >= TOPE_FOTOS) return json({ error: "sin IA" });
+  try {
+    const r = await env.AI.run(OJO, { messages: [{ role: "user", content: [{ type: "text", text: "Copia el texto escrito en esta imagen, en orden y sin agregar nada. Si no tiene texto, responde: sin texto." }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + d.foto } }] }], max_tokens: 1200, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
+    await sumar(env, [["ia:neuronas", Math.round((r.usage?.neurons || ((r.usage?.prompt_tokens || 0) * 9091 + (r.usage?.completion_tokens || 0) * 27273) / 1e6) * 10) / 10]]);
+    return json({ texto: String(r.choices?.[0]?.message?.content ?? r.response ?? "").slice(0, 3000) });
+  } catch (e) { console.error("IA", e); return json({ error: String(e.message || e).slice(0, 160) }); }
+}
 // por que no se acepta una foto; vacio si es una calle inundada
 export function peroFoto(j) {
   if (j.no_original) return "parece una captura o una imagen con texto añadido. Toma la foto directamente a la calle";
@@ -440,6 +450,8 @@ async function yaBajo(req, env) {
   if (quitada) await q("UPDATE calles SET estado = 5 WHERE calle = ? AND estado = 1", d.calle).run();
   return json({ ok: true, quitada, calles: await verCalles(env) });
 }
+// clases suspendidas y cortes de luz programados: todos los nuevos van juntos en una notificacion
+const comunicado = (s, l, quiere) => (l?.length && quiere !== false && (s.lugares || [s.lugar]).includes("machala") ? { titulo: l[0].titulo, texto: l.map((x, i) => (i ? `${x.titulo}. ` : "") + x.texto).join("\n"), nivel: 2, lugar: "machala" } : null);
 // Aviso de calles inundadas confirmadas. Como mucho uno cada veinte minutos: las que se confirman entre tanto van juntas en el siguiente.
 export function componerCalles(l) {
   const donde = (x) => (x.d ? x.d[0].toUpperCase() + x.d.slice(1) + ". " : "");
@@ -558,6 +570,7 @@ async function rutas(req, env, ctx) {
       return json({ ok: true });
     }
     if (r.endsWith("/pensar")) return pensar(req, env);
+    if (r.endsWith("/leer")) return leerImagen(req, env);
     if (r.endsWith("/calles")) {
       const d = await cuerpoJson(req, 2e4), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, () => ({ ...d.aviso })).catch((e) => "error " + e.message)));
       const bien = res.filter((x) => x === "ok").length, mal = res.filter((x) => x.startsWith("error")).length;
@@ -585,6 +598,7 @@ async function rutas(req, env, ctx) {
       const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
         fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}),
         inunda: (s) => { const a = ciudades(s).includes("machala") && d.inunda?.machala; return a ? { titulo: a.titulo, texto: a.texto, nivel: 2, lugar: "machala" } : null; },
+        clases: (s) => comunicado(s, d.clases, s.clases), luz: (s) => comunicado(s, d.luz, s.luz),
         gente: (s, id) => { const l = ciudades(s).map((k) => d.gente?.[k]).filter((x) => x && !(ya[id]?.[x.lugar] > Date.now() / 1000 - 3600)); return l.length ? { titulo: l[0].titulo, texto: l.map((x, i) => (i ? `${x.titulo}. ` : "") + x.texto).join("\n"), nivel: 3, lugar: l[0].lugar } : null; } };
       // a quien ya respondio durante esta tormenta no se le vuelve a preguntar, y quien reporto la lluvia no necesita que se la avisen
       const ya = {};
@@ -613,7 +627,7 @@ async function rutas(req, env, ctx) {
       if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !sigue.length) return json({ error: "datos no válidos" }, 400);
       if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
       const h = d.silencio, silencio = Array.isArray(h) && h.length === 2 && h.every((x) => Number.isInteger(x) && x >= 0 && x < 24) && h[0] !== h[1] ? h : null;
-      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, calles: d.calles !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
+      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, calles: d.calles !== false, clases: d.clases !== false, luz: d.luz !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
       const id = await idDe(s.endpoint);
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });

@@ -246,10 +246,10 @@ p + .fichas { margin-top: 14px; }
 #inDias div { display: grid; grid-template-columns: 5.4rem 6.2rem 1fr; gap: 0 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linea); }
 #inDias b { font-weight: 600; }
 #inDias small { grid-column: 1 / -1; font-size: .88rem; color: var(--suave); }
-#inFuentes { list-style: none; padding: 0; }
-#inFuentes li { padding: 9px 0; border-bottom: 1px solid var(--linea); }
-#inFuentes a { color: var(--texto); font-weight: 500; text-underline-offset: 3px; }
-#inFuentes small { display: block; color: var(--suave); font-size: .88rem; }
+.fuentes { list-style: none; padding: 0; }
+.fuentes li { padding: 9px 0; border-bottom: 1px solid var(--linea); }
+.fuentes a { color: var(--texto); font-weight: 500; text-underline-offset: 3px; }
+.fuentes small { display: block; color: var(--suave); font-size: .88rem; }
 #btnCalles { width: 100%; min-height: 46px; margin-top: 12px; border: 1px solid #4a5257; border-radius: 8px; background: none; font-weight: 600; }
 #btnNubes, .calles #control, .calles #btnProy, .calles .ciudadM, .calles .rumbo { display: none; }
 .calles #btnNubes { display: block; }
@@ -349,3 +349,5 @@ a.principal, a.segundo { display: grid; place-items: center; text-decoration: no
 .enGlobo { display: block; width: 100%; min-height: 40px; margin-top: 8px; border: 0; border-radius: 8px; background: var(--texto); color: var(--fondo); font: 600 14px Barlow, sans-serif; }
 @media (hover: hover) { .medio:hover:not(:disabled) { background: #343b41; } }
 .hoja p.campo { min-height: 0; padding: 12px 0 6px; }
+
+#secAvisos h3 + .fuentes + h3 { margin-top: 20px; } #secAvisos b { display: block; font-weight: 600; } #secAvisos small a { color: inherit; text-decoration: underline; }

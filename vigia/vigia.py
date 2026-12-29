@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 import fuentes
+import comunicados
 import inundacion
 import ajuste
 import revisor
@@ -410,6 +411,14 @@ def decidir_avisos(estado, previo, ahora):
     if av:
         envios.append(av)
     estado["inunda_avisada"] = mem_inu
+    # clases suspendidas y cortes de luz programados
+    com = estado.get("comunicados") or {}
+    nuevos_com, mem_com = comunicados.avisos(com, (previo or {}).get("com_avisados"), ahora)
+    envios += nuevos_com
+    # al empezar cada hora, lo de la noche va a quien acaba de salir de sus horas de silencio
+    if (previo or {}).get("com_hora") not in (None, local.hour):
+        envios += comunicados.pendientes((previo or {}).get("com_avisados"), ahora)
+    estado["com_avisados"], estado["com_hora"] = mem_com, local.hour
     dia = (previo or {}).get("resumen")
     # sale a las 6, o a las 7 u 8 para quien tiene silencio hasta esa hora
     if estado.get("pronostico") and local.hour in (6, 7, 8) and dia != f"{local:%Y-%m-%d %H}":
@@ -443,6 +452,10 @@ def para(u, envios, hora):
         l.append("inamhi")
     if hay("inunda", lambda e: e["nivel"] >= (3 if callado else 2)):  # "solo tormentas fuertes" no lo filtra: es otra escala
         l.append("inunda")
+    for t in ("clases", "luz"):
+        # lo que llego durante el silencio se manda cuando termina
+        if u.get(t, True) and not callado and (hay(t, lambda e: "repite" not in e) or (s and s[1] == hora and hay(t, lambda e: "repite" in e and (s[0] <= e["repite"] < s[1] if s[0] < s[1] else e["repite"] >= s[0] or e["repite"] < s[1])))):
+            l.append(t)
     if u.get("resumen") and hora == min(max(s[1] if s else 6, 6), 8) and hay("resumen"):
         l.append("resumen")
     if callado:
@@ -496,6 +509,10 @@ def revisar():
     m = estado["lugares"]["machala"]
     estado["mojada"] = int(ahora.timestamp()) if m["tope"] < -20 or m["rayos30"] or (m.get("h60") or [0])[0] >= 20 or any(f["lugar"] == "machala" and f["v"] and f["t"] > ahora.timestamp() - 2400 for f in filas) else (previo or {}).get("mojada", 0)
     estado["inundacion"] = inundacion.actualizar(ahora, (previo or {}).get("inundacion"), api, ahora.timestamp() - estado["mojada"] < 6 * 3600)
+    # las consultas a Google se reparten: si en esta vuelta ya se leyeron las redes, los comunicados esperan a la siguiente
+    ya = (previo or {}).get("inundacion") or {}
+    estado["comunicados"] = comunicados.actualizar(ahora, (previo or {}).get("comunicados"), api, ahora.timestamp() - estado["mojada"] < 12 * 3600,
+                                                   libre=all(ya.get(h) == estado["inundacion"].get(h) for h in ("h_redes", "h_noticias")))
     envios = decidir_avisos(estado, previo, ahora)
     # si cambia la zona del mapa, los cuadros anteriores ya no calzan
     tienen = set((previo or {}).get("cuadros") or []) if (previo or {}).get("zona") == estado["zona"] else set()
@@ -526,7 +543,7 @@ def revisar():
         fin = {e["lugar"]: e for e in envios if e["tipo"] == "fin"}
         rayo, pregunta, inunda, gente = ({e["lugar"]: e for e in envios if e["tipo"] == t} for t in ("rayo", "pregunta", "inunda", "gente"))
         for i in range(0, len(lote), 5):
-            print("enviados:", api("/api/vigia/enviar", dict(lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, gente=gente, lote=lote[i:i + 5])))
+            print("enviados:", api("/api/vigia/enviar", dict(clases=[e for e in envios if e["tipo"] == "clases"], luz=[e for e in envios if e["tipo"] == "luz"], lugares=lugares, resumen=resumen, inamhi=inamhi, fin=fin, rayo=rayo, pregunta=pregunta, inunda=inunda, gente=gente, lote=lote[i:i + 5])))
 
 
 if __name__ == "__main__":

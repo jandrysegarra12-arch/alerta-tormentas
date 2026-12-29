@@ -54,6 +54,16 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 - **Mapa:** muestra en rojo lo reportado (prensa y redes, 12 horas; gente, 3 horas). Las calles que suelen inundarse se ven con un botón. La pestaña Inundaciones solo aparece con Machala elegida.
 - **Límite:** no existe una fuente pública que informe calle por calle en tiempo real. Sin noticia, publicación ni reporte, la app no sabe qué calle está inundada.
 
+## Clases y luz en Machala
+
+Aparece en la pestaña Ahora solo con Machala elegida. Código en `vigia/comunicados.py`.
+
+- **Clases:** cada 30 minutos revisa las entradas e imágenes nuevas del sitio web de la UTMACH y las publicaciones públicas de prensa, X, Facebook e Instagram que Google tiene indexadas. Una IA extrae si las clases son virtuales, están suspendidas o vuelven a ser presenciales, con fechas y jornadas.
+- **Confirmación:** un aviso queda confirmado cuando lo publica un medio conocido o el sitio de la UTMACH, o cuando coinciden dos publicaciones. Con una sola aparece "Sin confirmar" y no se notifica. Las suspensiones de escuelas por seguridad necesitan siempre dos.
+- **Luz:** cada 30 minutos si llueve o hay un corte activo, y cada 2 horas si no. Los cortes en curso se muestran 6 horas y no se notifican. Solo se notifican los cortes programados que publica un medio conocido con sector.
+- **Notificaciones:** una por aviso, se apagan por separado y respetan las horas de silencio: llegan cuando terminan.
+- **Límite:** los comunicados que la UTMACH sube a Instagram son imágenes y no se leen directamente. Se detectan cuando un medio o una cuenta los copia en texto y Google los indexa, lo que puede tardar o no ocurrir. El comunicado oficial es el que vale.
+
 ## Privacidad y consumo
 - La ubicación es opcional, se lee una vez al abrir la app o al tocar el botón, y no sale del teléfono. Al reportar una calle, el servidor solo recibe si la persona está cerca o no.
 - A las fotos se les quitan los datos ocultos (lugar, equipo, fecha) y se borran a las 24 horas. Si se reconoce una cara de cerca, la foto no se muestra.
