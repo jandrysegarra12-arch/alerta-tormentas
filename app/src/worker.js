@@ -163,7 +163,7 @@ function parte(b, n) {
 }
 
 /* ---------- reportes de lluvia de la gente ---------- */
-const TIPOS_LUGAR = new Set(LUGARES);
+const TIPOS_LUGAR = new Set(LUGARES), ESPERA = 600;
 async function reportar(req, env) {
   const d = await cuerpoJson(req, 600), ya = Math.floor(Date.now() / 1000);
   if (!TIPOS_LUGAR.has(d.lugar) || ![0, 1, 2].includes(d.v) || !/^[\w-]{12,40}$/.test(d.yo || "") || d.yo === "aeropuerto") return json({ error: "datos no válidos" }, 400);
@@ -171,10 +171,17 @@ async function reportar(req, env) {
   // una persona no puede estar en varias ciudades a la vez, y una misma red no puede inundar el conteo
   const u = await env.REPORTES.prepare("SELECT COUNT(DISTINCT CASE WHEN quien = ?1 THEN lugar END) c, COUNT(DISTINCT CASE WHEN ip = ?2 THEN quien END) n, MAX(quien = ?1 AND lugar = ?4) misma, MAX(quien = ?1) yo FROM reportes WHERE t > ?3").bind(d.yo, huella, ya - 1800, d.lugar).first();
   if ((u.c >= 2 && !u.misma) || (u.n >= 40 && !u.yo)) return json({ error: "ya hay varios reportes tuyos en la última media hora" }, 429);
+  // un reporte cada diez minutos por persona (cada lectura toma solo el ultimo); durante el primer minuto se puede corregir un toque equivocado, sin alargar la espera
+  const ult = await env.REPORTES.prepare("SELECT lugar, t FROM reportes WHERE quien = ? AND t > ? ORDER BY t DESC LIMIT 1").bind(d.yo, ya - ESPERA).first();
+  if (ult) {
+    if (ult.lugar !== d.lugar || ya - ult.t > 60) { const m = Math.max(1, Math.ceil((ult.t + ESPERA - ya) / 60)); return json({ error: `ya reportaste hace poco. Podrás reportar otra vez en ${m} min`, espera: ult.t + ESPERA - ya }, 429); }
+    await env.REPORTES.prepare("UPDATE reportes SET v = ? WHERE quien = ? AND lugar = ? AND t = ?").bind(d.v, d.yo, ult.lugar, ult.t).run();
+    return json({ ok: true, t: ult.t, gente: (await contar(env))[d.lugar] });
+  }
   const e = await env.DATOS.get("estado", "json"), l = e?.lugares?.[d.lugar], fresco = l && ya - Date.parse(e.hora) / 1000 < 1500;
   await env.REPORTES.prepare("INSERT OR REPLACE INTO reportes (bloque, lugar, quien, t, v, origen, z, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(Math.floor(ya / 900), d.lugar, d.yo, ya, d.v, d.origen === "aviso" ? "aviso" : "app", fresco && l.z ? JSON.stringify(l.z) : null, huella).run();
-  return json({ ok: true, gente: (await contar(env))[d.lugar] });
+  return json({ ok: true, t: ya, gente: (await contar(env))[d.lugar] });
 }
 // ultima respuesta de cada persona en los ultimos 40 minutos
 async function contar(env) {

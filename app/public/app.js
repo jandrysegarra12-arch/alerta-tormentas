@@ -395,7 +395,14 @@ function pintarHora() {
 /* ---------- reportes de lluvia ---------- */
 let gente = {}, mio = {};
 const yo = () => { let q = leer("yo"); if (!q) { q = (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "").slice(0, 24); guardar("yo", q); } return q; };
+// un reporte cada diez minutos: el primer minuto se puede cambiar, despues se dice cuanto falta
+function pintarReportar() {
+  const [k, t] = Object.entries(mio).sort((a, b) => b[1] - a[1])[0] || [], pasa = Date.now() - (t || 0), b = $("btnReportar");
+  b.disabled = pasa < 10 * MIN && !(pasa < MIN && k === lugar);
+  b.textContent = b.disabled ? `Podrás reportar otra vez en ${Math.ceil((10 * MIN - pasa) / MIN)} min` : pasa < MIN ? "Cambiar mi reporte" : "Reportar lluvia";
+}
 function pintarGente() {
+  pintarReportar();
   // solo con la tormenta encima, y una vez por tormenta
   const g = gente[lugar], e = estado?.lugares?.[lugar], de = Date.parse(estado?.avisos?.[lugar]?.desde || 0);
   const encima = e?.tipo === "aqui" && e.eta === 0, ya = (mio[lugar] || 0) >= de;
@@ -408,7 +415,7 @@ async function reportar(k, v, origen = "app") {
   const r = await mandar("/api/reporte", { lugar: k, v, yo: yo(), origen });
   if (r.gente) gente[k] = r.gente;
   if (k === lugar) $("txGente").textContent = "Registrado. Gracias.";
-  setTimeout(() => { mio[k] = Date.now(); pintarGente(); }, 1500);
+  setTimeout(() => { mio[k] = r.t ? r.t * 1000 : Date.now(); pintarGente(); }, 1500);
 }
 $("respuestas").onclick = async (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -432,7 +439,7 @@ const preguntando = () => !$("velo").hidden && !!$("hResp");
 function hojaPregunta(k, propio) {
   if (!LUGARES[k]) return;
   if (!$("velo").hidden && $("hojaTitulo")?.textContent === "Activar tu ubicación") guardar("luegoUbi", ""); // se ofrece despues
-  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Si la lluvia cambia, puedes reportar otra vez." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
+  hoja(`<h2 id="hojaTitulo">¿Está lloviendo justo ahora en ${LUGARES[k][0]}?</h2><p>${propio ? "Responde solo si estás en la ciudad. Puedes reportar una vez cada 10 minutos." : "Tu respuesta nos ayuda a mejorar el pronóstico."}</p><div class="opciones" id="hResp"><button data-v="2">Sí, llueve fuerte</button><button data-v="1">Sí, llueve poco</button><button data-v="0">No está lloviendo</button></div><button class="segundo" id="hOmitir">${propio ? "Cancelar" : "Omitir"}</button>${propio ? "" : `<button class="segundo" id="hNo">No estoy en ${LUGARES[k][0]}</button>`}<p class="resultado" id="hEst" aria-live="polite"></p>`, true);
   $("hResp").onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const l = $("hResp").querySelectorAll("button"); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
@@ -957,7 +964,7 @@ if ("serviceWorker" in navigator) {
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
 if (activos() && leer("version") !== "5") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
-setInterval(actualizar, 60000);
+setInterval(actualizar, 60000); setInterval(pintarReportar, 15000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });
 setInterval(() => { if (!document.hidden && Date.now() - ultimoToque > MIN / 2) versionNueva(); }, 5 * MIN);
