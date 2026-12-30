@@ -105,6 +105,13 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 
 Si una tormenta moderada está a más de 30 minutos, espera a verla en dos imágenes seguidas antes de avisar.
 
+Al repetir 168 lecturas del 28 al 30 de diciembre de 2026 en las 11 ciudades, esta regla bajó los avisos de 106 a 89 y conservó los 10 de 12
+reportes de lluvia que ya tenían aviso. Los otros dos fueron lluvia débil de nubes bajas, que el satélite infrarrojo no distingue.
+
+**Probado y no usado.** La banda de vapor de agua (7,3 µm) ayuda a separar las nubes que llueven de las que no: en esas mismas lecturas los
+avisos vigentes sin lluvia habrían bajado de 7 a 3, de 15 observaciones. No se usa porque habría atrasado media hora el aviso de la lluvia
+más fuerte de Machala (28 de diciembre, 21:14, tres reportes). Hay que volver a medirlo con más lluvias reportadas.
+
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 
 ## Instalar tu propia copia
