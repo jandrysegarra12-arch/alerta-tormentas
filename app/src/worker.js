@@ -766,7 +766,9 @@ export async function arrancar(env, f) {
     if (x.ok) r = await pedir("dispatches", "POST", { ref: "main" });
   }
   if (!r.ok) console.error("github", r.status);
-  return { estado: r.status, vence: r.headers.get("github-authentication-token-expiration") };
+  const vence = r.headers.get("github-authentication-token-expiration");
+  console.log("arranque", r.status, "permiso hasta", vence || "sin fecha");
+  return { estado: r.status, vence };
 }
 const ATRASO = 2400, REPITE = 43200, PLAZOS = [1, 3, 7, 14, 30];
 // Decide que avisar al dueño. `g` es lo ya avisado; devuelve lo que queda anotado y los avisos.
