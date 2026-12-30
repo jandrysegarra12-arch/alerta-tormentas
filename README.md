@@ -105,6 +105,9 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
   `wrangler deploy --secrets-file .dev.vars`. Antes, crear la base con `wrangler d1 create alerta-reportes`, poner su id en `wrangler.jsonc` y ejecutar `wrangler d1 execute alerta-reportes --remote --file reportes.sql`. Cambiar `ORIGEN` en `wrangler.jsonc`. El panel privado se activa guardando en KV la clave `dueno` con el id de tu suscripción (`sub:...`).
 - Enlace corto (opcional): copiar `app/public/*`, `_worker.js` y `_routes.json` a `app/enlace/dist` y ejecutar `wrangler pages deploy` allí.
 - Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
+- Arranque cada 10 minutos: crear en GitHub un permiso (*fine-grained token*) solo para este repositorio, con *Actions: Read and write* y sin vencimiento, y guardarlo con `wrangler secret put GITHUB_TOKEN`.
+
+**Cuidado automático.** GitHub apaga las tareas programadas de un proyecto público a los 60 días sin cambios; el servidor lo confirma encendido una vez al día y, si lo encuentra apagado, lo enciende y repite el arranque. Los equipos del dueño reciben una notificación, entre las 6:00 y las 22:00, si pasan más de 40 minutos sin revisión, si el permiso de GitHub deja de servir o si está por vencer (30, 14, 7, 3 y 1 días antes). Para detener la app a propósito, quitar `GITHUB_TOKEN` del servidor y luego apagar la tarea en GitHub.
 
 ## Datos y créditos
 GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth · cantones: INEC y OCHA ROLAC 2019, vía [geoBoundaries](https://www.geoboundaries.org) (CC BY 3.0 IGO), simplificados ·

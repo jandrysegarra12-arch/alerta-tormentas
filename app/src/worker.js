@@ -749,6 +749,55 @@ async function rutas(req, env, ctx) {
   return json({ error: "no existe" }, 404);
 }
 
+// ---------- cuidado de la propia app ----------
+// Arranca la revision en GitHub. En un proyecto publico, GitHub apaga las tareas programadas a los 60 dias sin cambios: si pasa, se vuelve a encender aqui.
+export async function arrancar(env, f) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return {};
+  const pedir = (ruta, method, d) => fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/vigia.yml/${ruta}`, {
+    method, body: d && JSON.stringify(d), headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "alerta-tormentas" },
+  });
+  // una vez al dia se confirma encendida, antes de que llegue a apagarse
+  if (f.getUTCHours() === 9 && f.getUTCMinutes() < 10) await pedir("enable", "PUT").then((r) => r.ok || console.error("encender", r.status)).catch((e) => console.error("encender", e));
+  let r = await pedir("dispatches", "POST", { ref: "main" });
+  if (!r.ok && r.status !== 401) {
+    console.error("github", r.status, (await r.text()).slice(0, 200));
+    const x = await pedir("enable", "PUT");
+    console.log("encender", x.status);
+    if (x.ok) r = await pedir("dispatches", "POST", { ref: "main" });
+  }
+  if (!r.ok) console.error("github", r.status);
+  return { estado: r.status, vence: r.headers.get("github-authentication-token-expiration") };
+}
+const ATRASO = 2400, REPITE = 43200, PLAZOS = [1, 3, 7, 14, 30];
+// Decide que avisar al dueño. `g` es lo ya avisado; devuelve lo que queda anotado y los avisos.
+export function revisarGuardia(g, { ya, hora, estado, vence }) {
+  const n = { ...g }, avisos = [], di = (titulo, texto, nivel = 2) => avisos.push({ titulo, texto, nivel, lugar: "app" }), h = new Date((ya - 18000) * 1000).getUTCHours();
+  if (h < 6 || h >= 22) return { g: n, avisos }; // de noche no se molesta: sale a las seis
+  const edad = hora ? ya - Math.floor(Date.parse(hora) / 1000) : 0;
+  const cuando = hora && new Date(Date.parse(hora) - 18e6).toISOString().slice(5, 16).replace(/(\d\d)-(\d\d)T/, "$2/$1 a las ");
+  if (edad > ATRASO) {
+    if (!n.caida || ya - n.caida >= REPITE) { n.caida = ya; di("La app dejó de actualizarse", `Última revisión: ${cuando}. Mientras tanto no salen avisos de tormenta.${estado === 401 ? " Causa: el permiso de GitHub ya no sirve y hay que crear otro." : ""}`); }
+  } else if (n.caida) { delete n.caida; di("La app volvió a funcionar", `Última revisión: ${cuando}.`, 0); }
+  // sin permiso pueden seguir saliendo algunas revisiones por el respaldo de GitHub: se avisa igual
+  if (estado === 401 && edad <= ATRASO) { if (!n.permiso || ya - n.permiso >= REPITE * 2) { n.permiso = ya; di("Hay que renovar el permiso de GitHub", "El permiso que arranca las revisiones ya no sirve. Los avisos pueden llegar tarde hasta crear otro."); } }
+  else if (estado >= 200 && estado < 300) delete n.permiso;
+  const fin = vence ? Date.parse(vence.replace(" UTC", "Z").replace(" ", "T")) : NaN;
+  if (fin) {
+    const dias = Math.ceil((fin / 1000 - ya) / 86400), p = PLAZOS.find((x) => dias <= x);
+    if (!p) delete n.plazo;
+    else if (dias > 0 && !(n.plazo <= p)) { n.plazo = p; di("Hay que renovar el permiso de GitHub", `Vence en ${dias} ${dias === 1 ? "día" : "días"}. Sin él, la app deja de revisar el cielo a tiempo.`); }
+  } else if (estado >= 200 && estado < 300) delete n.plazo; // permiso sin fecha de vencimiento
+  return { g: n, avisos };
+}
+async function guardia(env, f, { estado, vence }) {
+  const [e, antes] = await Promise.all([env.DATOS.get("estado", "json"), env.DATOS.get("guardia", "json")]);
+  const { g, avisos } = revisarGuardia(antes || {}, { ya: Math.floor(f.getTime() / 1000), hora: e?.hora, estado, vence });
+  if (JSON.stringify(g) !== JSON.stringify(antes || {})) await env.DATOS.put("guardia", JSON.stringify(g));
+  if (!avisos.length) return;
+  const ids = await equiposDueno(env);
+  for (const a of avisos) for (const id of ids) console.log("guardia", a.titulo, await empujar(env, id, () => ({ ...a })).catch((x) => "error " + x.message));
+}
+
 export default {
   async fetch(req, env, ctx) {
     try { return await rutas(req, env, ctx); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
@@ -766,11 +815,7 @@ export default {
         env.REPORTES.prepare("UPDATE calles SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM calles WHERE t < ?").bind(ya - 30 * 86400), env.REPORTES.prepare("DELETE FROM bajadas WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM anuncios WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("UPDATE visitas SET ip = NULL WHERE dia < ? AND ip IS NOT NULL").bind(diaEC() - 1), env.REPORTES.prepare("UPDATE opiniones SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800),
         env.REPORTES.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM conteo WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM consultas WHERE dia < ?").bind(diaEC() - 1), env.REPORTES.prepare("DELETE FROM decisiones WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
     }
-    if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return;
-    const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/vigia.yml/dispatches`, {
-      method: "POST", body: JSON.stringify({ ref: "main" }),
-      headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "alerta-tormentas" },
-    });
-    if (!r.ok) console.error("github", r.status, await r.text());
+    const g = await arrancar(env, f).catch((e) => (console.error("github", e), {}));
+    await guardia(env, f, g).catch((e) => console.error("guardia", e));
   },
 };
