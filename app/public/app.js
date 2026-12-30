@@ -1074,7 +1074,7 @@ function hojaActivar(elegidas) {
   const activo = activos();
   hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "Recibir avisos de tormenta"}</h2>
     <p>${activo ? `Activados en este dispositivo.${estado ? ` Última revisión del satélite: ${hhmm(estado.hora)}.` : ""}` : "La notificación llega aunque la app esté cerrada."}</p>
-    <p>Avisa cuando una tormenta va hacia tu ciudad, cuando empieza o se intensifica, cada 3 horas si continúa y cuando termina.</p>
+    <p>Avisa cuando una tormenta va hacia tu ciudad, cuando empieza o se intensifica, cada 3 horas si sigue fuerte y cuando termina.</p>
     ${elegidas === true ? "" : `<h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}`}
     <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>

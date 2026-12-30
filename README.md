@@ -81,6 +81,11 @@ Aparece en la pestaña Ahora solo con Machala elegida. Código en `vigia/comunic
 **Probabilidad de lluvia.** Se corrige con 1 014 horas observadas en el aeropuerto de Santa Rosa (octubre a diciembre de 2026). En
 validación cruzada, cuando indica 10 a 20 % llovió el 18 % de las horas; con 20 a 35 %, el 23 %. En otras ciudades se usa el mismo ajuste.
 
+**Probabilidad del día.** Los modelos no valen lo mismo: pesan más los que más aciertan aquí (ECMWF, AIFS, UKMO y JMA). Los pesos salen de
+un año (diciembre de 2025 a diciembre de 2026) de seis aeropuertos comparado con lo que cada modelo anunció el día anterior, y se
+revisaron dejando fuera meses enteros: el error (Brier) bajó de 0,100 a 0,095 en la costa y de 0,169 a 0,160 en Cuenca. La mejora es
+modesta. Ningún aeropuerto está en Machala: Santa Rosa, el más cercano, quedó casi igual.
+
 **Lluvia ahora y en la próxima hora.** Parte de 643 observaciones de los aeropuertos de Santa Rosa y Cuenca (septiembre a diciembre de
 2026) comparadas con el satélite de esa hora. En validación cruzada distingue lluvia de no lluvia con un AUC de 0,80 en Santa Rosa y 0,73
 en Cuenca. Con nube de tormenta encima llovió en el 26 % de los casos; con rayos a menos de 15 km, en el 91 % (11 casos). Hay pocos
@@ -96,7 +101,9 @@ Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima
 
 **Tormenta o posible lluvia.** Solo se dice "Tormenta en" una ciudad si tiene encima la zona activa: rayos cerca o topes de −60 °C o menos. Si la cubre la parte exterior de la nube se dice "Posible lluvia", y si la zona activa va hacia ella, "Tormenta en camino" con la hora estimada. Niveles según el tope de la nube: débil (−52 °C), moderado (−58), fuerte (−65) y extremo (−73); los rayos a menos de 15 km lo suben.
 
-**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si continúa, final después de 30 minutos sin tormenta y rayo a 5 km o menos del centro de la ciudad (la posición del satélite tiene varios kilómetros de error). Con horas de silencio solo pasan las tormentas fuertes y las advertencias del INAMHI.
+**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si sigue fuerte, final después de 30 minutos sin tormenta y rayo a 5 km o menos del centro de la ciudad (la posición del satélite tiene varios kilómetros de error). Con horas de silencio solo pasan las tormentas fuertes y las advertencias del INAMHI.
+
+Si una tormenta moderada está a más de 30 minutos, espera a verla en dos imágenes seguidas antes de avisar.
 
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 

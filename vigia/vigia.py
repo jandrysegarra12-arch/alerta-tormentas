@@ -92,7 +92,7 @@ def pronostico():
         dias = []
         temps = [round(v) if v is not None else None for v in y["hourly"]["temperature_2m"][:168]]
         for d in range(7):
-            dias.append(dict(fecha=h["time"][d * 24][:10], **fuentes.dia(m, d),
+            dias.append(dict(fecha=h["time"][d * 24][:10], **fuentes.dia(m, d, clave),
                              tmin=min(v for v in temps[d * 24:d * 24 + 24] if v is not None),
                              tmax=max(v for v in temps[d * 24:d * 24 + 24] if v is not None)))
         c = y["current"]
@@ -355,14 +355,25 @@ def final(nombre, m):
 
 
 def decidir_avisos(estado, previo, ahora):
-    """Que avisos salen ahora. Evita repetir: solo si sube el nivel, pasaron 3 horas o termino."""
+    """Que avisos salen ahora. Evita repetir: solo si sube el nivel, si sigue fuerte 3 horas despues o si termino.
+
+    Una tormenta moderada a mas de 30 minutos tiene que verse en dos imagenes seguidas (tres si acaba de terminar otra):
+    muchas se desmentian diez minutos despues. Si ya esta encima o por llegar se avisa al momento: el 28 de diciembre de
+    2026, esperar habria hecho llegar el aviso de Machala con la lluvia fuerte ya empezada."""
     mem = dict((previo or {}).get("avisos") or {})
     envios = []
     for k, e in estado["lugares"].items():
         m = mem.get(k) or {"nivel": 0, "hora": None, "calma": 0, "encima": False}
         hace = 1e9 if not m["hora"] else (ahora - datetime.fromisoformat(m["hora"])).total_seconds() / 60
         if e["nivel"] >= 2:
-            if e["nivel"] > m["nivel"] or hace >= 180:
+            m = {**m, "vistas": m.get("vistas", 0) + 1}
+            reciente = m.get("fin") and (ahora - datetime.fromisoformat(m["fin"])).total_seconds() < 7200
+            if not m["nivel"]:
+                cerca = e.get("eta") is None or e["eta"] <= 30
+                sale = e["nivel"] >= 3 or e.get("confirma") or cerca or m["vistas"] >= (3 if reciente else 2)
+            else:
+                sale = e["nivel"] > m["nivel"] or (e["nivel"] >= 3 and hace >= 180)
+            if sale:
                 envios.append(dict(tipo="tormenta", lugar=k, nivel=e["nivel"], repite=e["nivel"] <= m["nivel"]))
                 m = {**m, "nivel": e["nivel"], "hora": ahora.isoformat(timespec="seconds"), "calma": 0}
             else:
@@ -371,11 +382,16 @@ def decidir_avisos(estado, previo, ahora):
                 if e.get("clase") != "exterior":
                     m = {**m, "encima": True}
                 m = {**m, "desde": m.get("desde") or ahora.isoformat(timespec="seconds"), "ultima": ahora.isoformat(timespec="seconds")}
-        elif m["nivel"]:
-            m = {**m, "calma": m.get("calma", 0) + 1}
+        elif not m["nivel"]:
+            m = {q: v for q, v in m.items() if q not in ("desde", "ultima", "vistas")}
+        else:
+            m = {**m, "calma": m.get("calma", 0) + 1, "vistas": 0}
             if m["calma"] >= 3:  # tres lecturas seguidas (media hora) sin tormenta: se avisa el final
                 envios.append(dict(tipo="fin", lugar=k, nombre=LUGARES[k][0], nivel=m["nivel"], **final(LUGARES[k][0], m)))
-                m = {"nivel": 0, "hora": None, "calma": 0, "encima": False}
+                m = {"nivel": 0, "hora": None, "calma": 0, "encima": False, "fin": ahora.isoformat(timespec="seconds")}
+        # para medir los aciertos cuenta solo lo que de verdad se aviso
+        if e.get("z"):
+            e["z"]["av"] = int(e["nivel"] >= 2 and m["nivel"] >= 2)
         mem[k] = m
     otros, local = dict((previo or {}).get("otros") or {}), ahora.astimezone(EC)
     lejos = lambda q, mins: not q or (ahora - datetime.fromisoformat(q)).total_seconds() >= mins * 60
@@ -392,7 +408,7 @@ def decidir_avisos(estado, previo, ahora):
                                    texto="Registrado por satélite en los últimos minutos. Conviene quedarse bajo techo, lejos de árboles y estructuras metálicas."))
         # se pregunta una sola vez por tormenta, a cualquier hora (respeta las horas de silencio de cada quien), cuando ya esta encima y diez minutos despues del aviso como minimo
         de = mem[k].get("desde")
-        if e["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and k not in con_aviso:
+        if e["nivel"] >= 2 and mem[k]["nivel"] >= 2 and e.get("eta") == 0 and de and q.get("preg_de") != de and k not in con_aviso:
             q["preg_de"] = de
             envios.append(dict(tipo="pregunta", lugar=k, nivel=0, desde=int(datetime.fromisoformat(de).timestamp()),
                                titulo=f"¿Está lloviendo justo ahora en {LUGARES[k][0]}?", texto="Toca y responde. Nos ayuda a mejorar el pronóstico."))

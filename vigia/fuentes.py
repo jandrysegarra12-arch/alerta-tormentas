@@ -112,7 +112,11 @@ MODELOS = {"ecmwf_ifs025": "ECMWF", "ecmwf_aifs025_single": "ECMWF AIFS", "gfs_s
 # Los modelos anuncian de 3 a 4 veces mas horas de lluvia que las reales. Estos pesos corrigen la probabilidad con
 # 1 014 horas del aeropuerto de Santa Rosa (octubre a diciembre de 2026) y el pronostico del dia anterior.
 PESOS_HORA = (-3.921, 2.319, 0.703)
-PESOS_DIA = (-2.65, 1.312, 1.047)
+# Probabilidad del dia: ajustada con un año (diciembre de 2025 a diciembre de 2026) de seis aeropuertos y lo que cada
+# modelo habia anunciado el dia anterior. Pesan mas los que mas aciertan aqui (ECMWF, AIFS, UKMO y JMA).
+PESO_MODELO = {"ecmwf_ifs025": 3, "ecmwf_aifs025_single": 3, "ncep_aigfs025": 0, "ukmo_seamless": 2, "jma_seamless": 2}
+PESOS_DIA = {"costa": (-4.013, 2.338, 0.969), "sierra": (-4.875, 1.681, 2.33), "media": (-4.049, 2.521, 1.019)}
+ZONA = {"cuenca": "sierra", "pinas": "media", "portovelo": "media", "zaruma": "media", "ponce-enriquez": "media"}
 _s = lambda z: 1 / (1 + np.exp(-z))
 
 
@@ -128,13 +132,16 @@ def comparar(m):
     return np.nan_to_num(np.nanmedian(m, 0)), _s(a + b * votos + c * np.log1p(media * 4)), votos
 
 
-def dia(m, d):
-    """Resumen de un dia con los modelos que lo cubren completo."""
+def dia(m, d, lugar=None):
+    """Resumen de un dia con los modelos que lo cubren completo. m: modelos en el orden de MODELOS x horas."""
     x = m[:, d * 24:d * 24 + 24]
-    x = x[~np.isnan(x).any(1)]
+    hay = ~np.isnan(x).any(1)
+    x, w = x[hay], np.array([PESO_MODELO.get(k, 1) for k in MODELOS], float)[hay]
+    if not w.sum():
+        w = np.ones(len(x))
     # la probabilidad se ajusto con las horas de 07:00 a 20:00, que son las que observa el aeropuerto
     s, util = np.sort(x.sum(1)), x[:, 7:20].sum(1)
-    a, b, c = PESOS_DIA
-    p = _s(a + b * (util >= 1).mean() + c * np.log1p(util.mean()))
+    a, b, c = PESOS_DIA[ZONA.get(lugar, "costa")]
+    p = _s(a + b * np.average(util >= 1, weights=w) + c * np.log1p(np.average(util, weights=w)))
     return dict(min=round(float(s[0]), 1), med=round(float(np.median(s)), 1), max=round(float(s[-1]), 1),
                 prob=int(round(100 * p / 5) * 5), si=int((x.sum(1) >= 1).sum()), de=len(x))
