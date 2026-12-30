@@ -516,7 +516,7 @@ def revisar():
         filas = []
     estado, finas, futuras = analizar(ahora, pron, previo, filas, api)
     # la observacion de los aeropuertos se guarda junto con lo que veia el satelite: con eso se corrige sola la estimacion
-    vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]], z=dict(estado["lugares"][k]["z"], av=int((((previo or {}).get("lugares") or {}).get(k) or {}).get("nivel", 0) >= 2)))
+    vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]], z=dict(estado["lugares"][k]["z"], av=((((previo or {}).get("lugares") or {}).get(k) or {}).get("z") or {}).get("av", 0)))
               for k, a in estado["aeropuertos"].items() if (ahora - datetime.fromisoformat(a["hora"])).total_seconds() < 960]
     if vistas:
         try:
