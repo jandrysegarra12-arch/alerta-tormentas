@@ -118,7 +118,7 @@ async function empujar(env, id, hacer) {
   if (aviso.pregunta) aviso.yo = persona(id);
   const r = await fetch(s.endpoint, {
     method: "POST",
-    headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "2400", Urgency: "high", Authorization: await firma(env, s.endpoint) },
+    headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: String(aviso.dura || 2400), Urgency: "high", Authorization: await firma(env, s.endpoint) },
     body: await cifrar(JSON.stringify(aviso), s.p256dh, s.auth),
   });
   if (r.status === 404 || r.status === 410) { await env.DATOS.delete(id); return "caducado"; }
@@ -680,7 +680,7 @@ async function rutas(req, env, ctx) {
     if (r.endsWith("/calles")) {
       const d = await cuerpoJson(req, 2e4), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, () => ({ ...d.aviso })).catch((e) => "error " + e.message)));
       const bien = res.filter((x) => x === "ok").length, mal = res.filter((x) => x.startsWith("error")).length;
-      if (bien || mal) await sumar(env, [["aviso:calle", bien], ["aviso:error", mal]].filter((x) => x[1]));
+      if (bien || mal) await sumar(env, [["aviso:" + (d.tipo || "calle"), bien], ["aviso:error", mal]].filter((x) => x[1]));
       return json(res);
     }
     if (r.endsWith("/publicar")) {
@@ -800,6 +800,25 @@ async function guardia(env, f, { estado, vence }) {
   for (const a of avisos) for (const id of ids) console.log("guardia", a.titulo, await empujar(env, id, () => ({ ...a })).catch((x) => "error " + x.message));
 }
 
+// Saludo de año nuevo: el 1 de enero de 2027 a las 00:00, una sola vez. A quien tiene horas de silencio a esa hora le llega a las 9.
+export const SALUDO = { titulo: "Feliz año 2027", texto: "Que este año la lluvia te encuentre siempre bajo techo y las calles no se inunden. Gracias por usar la app.", nivel: 0, lugar: "app", dura: 36000 };
+async function felicitar(env, f) {
+  const t = f.toISOString().slice(0, 15), tarde = t === "2027-01-01T14:0";
+  if (!tarde && t !== "2027-01-01T05:0") return;
+  const x = await env.REPORTES.prepare("INSERT OR IGNORE INTO conteo (dia, clave, n) VALUES (?, ?, 1)").bind(diaEC(), "saludo:" + (tarde ? 9 : 0)).run();
+  if (!x.meta.changes) return;
+  const van = [];
+  let cursor;
+  do {
+    const k = await env.DATOS.list({ prefix: "sub:", cursor });
+    for (const { name, metadata: m } of k.keys) if (enSilencio(m?.silencio, 0) === tarde) van.push(name);
+    cursor = k.list_complete ? null : k.cursor;
+  } while (cursor);
+  const lotes = [];
+  for (let i = 0; i < van.length; i += 5) lotes.push({ aviso: SALUDO, tipo: "saludo", ids: van.slice(i, i + 5) });
+  await Promise.all(lotes.map((l) => env.YO.fetch("https://interno/api/vigia/calles", { method: "POST", headers: { Authorization: "Bearer " + env.CLAVE_VIGIA }, body: JSON.stringify(l) }).then((r) => r.text()).then((r) => console.log("saludo", r)).catch((e) => console.error("saludo", e))));
+}
+
 export default {
   async fetch(req, env, ctx) {
     try { return await rutas(req, env, ctx); } catch (e) { console.error(e); return json({ error: "solicitud no válida" }, 400); }
@@ -807,6 +826,8 @@ export default {
   // Cada 10 minutos arranca el vigilante en GitHub (si ya esta configurado).
   async scheduled(ev, env) {
     const f = new Date(ev.scheduledTime);
+    await felicitar(env, f).catch((e) => console.error("saludo", e));
+    if (ev.cron === "0 5 1 1 *") return; // solo es para el saludo
     // las fotos se borran a las 24 horas; una revision que se quedo a medias, a los diez minutos
     if (f.getUTCMinutes() < 10) { const ya = Math.floor(Date.now() / 1000); await env.REPORTES.batch([env.REPORTES.prepare("UPDATE calles SET foto = NULL WHERE t < ? AND foto IS NOT NULL").bind(ya - 82800), env.REPORTES.prepare("DELETE FROM calles WHERE estado = 3 AND t < ?").bind(ya - 600)]).catch((e) => console.error(e)); }
     // calles confirmadas que quedaron esperando y avisos que no alcanzaron a salir

@@ -7,7 +7,7 @@
   "d1_databases": [{ "binding": "REPORTES", "database_name": "alerta-reportes", "database_id": "3f3af6b7-d24f-4404-a743-7222d00cd021" }],
   "services": [{ "binding": "YO", "service": "alerta-tormentas" }],
   "ai": { "binding": "AI" },
-  "triggers": { "crons": ["3-59/10 * * * *"] },
+  "triggers": { "crons": ["3-59/10 * * * *", "0 5 1 1 *"] },
   "vars": { "ORIGEN": "https://alerta-tormentas.eloro-ec.workers.dev", "GITHUB_REPO": "jandrysegarra12-arch/alerta-tormentas" },
   "observability": { "enabled": true }
 }
