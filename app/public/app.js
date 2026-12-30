@@ -933,10 +933,12 @@ function avisoDentro(a) {
   clearTimeout(quitar); quitar = setTimeout(() => ($("banner").hidden = true), 8000);
 }
 $("banner").onclick = () => ($("banner").hidden = true);
-// saludo del 1 de enero: una vez por dispositivo, sin sonido, para quien no tiene los avisos activados
-if (new Date(Date.now() - 18e6).toISOString().startsWith("2027-01-01") && !leer("saludo") && !leer("suscrito")) setTimeout(() => {
-  guardar("saludo", 1); $("banner").innerHTML = "<b>Feliz año 2027</b>Que este año la lluvia te encuentre siempre bajo techo y las calles no se inunden. Gracias por usar la app.";
-  $("banner").hidden = false; clearTimeout(quitar); quitar = setTimeout(() => ($("banner").hidden = true), 10000);
+// saludo del 1 de enero con el tiempo del dia: una vez por dispositivo, sin sonido, para quien no tiene los avisos activados
+if (new Date(Date.now() - 18e6).toISOString().startsWith("2027-01-01") && !leer("saludo") && !leer("suscrito")) setTimeout(async () => {
+  const a = await fetch(`/api/saludo?lugares=${lugar}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!a?.titulo) return;
+  guardar("saludo", 1); $("banner").innerHTML = `<b>${esc(a.titulo)}</b>${esc(a.texto)}`;
+  $("banner").hidden = false; clearTimeout(quitar); quitar = setTimeout(() => ($("banner").hidden = true), 15000);
 }, 2500);
 
 /* ---------- mensajes superpuestos ---------- */

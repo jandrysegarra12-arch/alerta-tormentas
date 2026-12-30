@@ -629,6 +629,7 @@ async function rutas(req, env, ctx) {
       const t = await env.DATOS.get("estado");
       return t ? new Response(t, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=30" } }) : json(null, 200);
     }
+    if (r === "/api/saludo") return json(saludar((new URL(req.url).searchParams.get("lugares") || "").split(",").slice(0, 11), await env.DATOS.get("estado", "json"), Date.now()), 200, { "Cache-Control": "public, max-age=60" });
     if (r === "/api/panel") return panel(req, env);
     if (r === "/api/mio") {
       const yo = new URL(req.url).searchParams.get("yo") || "", l = await respondidas(env, yo);
@@ -678,7 +679,7 @@ async function rutas(req, env, ctx) {
     if (r.endsWith("/pensar")) return pensar(req, env);
     if (r.endsWith("/leer")) return leerImagen(req, env);
     if (r.endsWith("/calles")) {
-      const d = await cuerpoJson(req, 2e4), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, () => ({ ...d.aviso })).catch((e) => "error " + e.message)));
+      const d = await cuerpoJson(req, 2e4), e = d.tipo === "saludo" && (await env.DATOS.get("estado", "json")), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, (s) => (d.tipo === "saludo" ? saludar(ciudades(s), e, Date.now()) : { ...d.aviso })).catch((e) => "error " + e.message)));
       const bien = res.filter((x) => x === "ok").length, mal = res.filter((x) => x.startsWith("error")).length;
       if (bien || mal) await sumar(env, [["aviso:" + (d.tipo || "calle"), bien], ["aviso:error", mal]].filter((x) => x[1]));
       return json(res);
@@ -801,7 +802,28 @@ async function guardia(env, f, { estado, vence }) {
 }
 
 // Saludo de año nuevo: el 1 de enero de 2027 a las 00:00, una sola vez. A quien tiene horas de silencio a esa hora le llega a las 9.
-export const SALUDO = { titulo: "Feliz año 2027", texto: "Que este año la lluvia te encuentre siempre bajo techo y las calles no se inunden. Gracias por usar la app.", nivel: 0, lugar: "app", dura: 36000 };
+// El texto cuenta como esta el tiempo a esa hora y que se espera ese dia en las ciudades de cada persona.
+export function saludar(claves, e, ya) {
+  const ks = claves.filter((k) => NOMBRES[k]), a = enEC(ya), hoy = a.slice(0, 10), H = +a.slice(11, 13), r = [], de = (l) => lista(l.map((k) => NOMBRES[k]));
+  const son = { titulo: "Feliz año 2027", nivel: 0, lugar: "app", dura: 21600 };
+  if (!e || !ks.length || ya - Date.parse(e.hora) > 45 * 6e4) return { ...son, texto: "Que este año la lluvia te encuentre siempre bajo techo y las calles no se inunden." };
+  const c = componer(ks, e.lugares, 2);
+  r.push(c.nivel ? `A las ${a.slice(11, 16)}: ${c.titulo[0].toLowerCase()}${c.titulo.slice(1)}.` : `A las ${a.slice(11, 16)} no hay tormenta en ${ks.length > 2 ? "tus ciudades" : de(ks)}.`);
+  const con = ks.map((k) => {
+    const p = e.pronostico?.[k]; if (!p?.ventanas) return null;
+    const b = Math.round((Date.parse(hoy) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = [];
+    for (const x of p.ventanas) if (x.fin > b + H && x.ini < b + 24) { const i = Math.max(x.ini - b, H), f = Math.min(x.fin - b, 24), u = v.at(-1); if (u && i - u.f <= 1) { u.f = f; u.mm += x.mm; } else v.push({ i, f, mm: x.mm }); }
+    const w = v.filter((x) => x.mm >= 1).sort((x, y) => y.mm - x.mm).slice(0, 2).sort((x, y) => x.i - y.i);
+    return { k, w, mm: Math.round(w.reduce((n, x) => n + x.mm, 0)) };
+  }).filter(Boolean), si = con.filter((x) => x.w.length), hh = (h) => (h === 24 ? "24:00" : h2(h));
+  if (si.length) r.push(`Recuerda que hoy hay lluvia probable en ${NOMBRES[si[0].k]} ${si[0].w.map((x) => `de ${hh(x.i)} a ${hh(x.f)}`).join(" y ")}, ${si[0].mm} mm${si.length > 1 ? `, y también en ${de(si.slice(1).map((x) => x.k))}` : ""}.`);
+  else if (con.length) r.push(`Recuerda que hoy no se espera lluvia importante${ks.length > 2 ? "" : ` en ${de(ks)}`}.`);
+  const d = ks.includes("machala") && (e.inundacion?.dias || []).find((x) => x.fecha === hoy);
+  if (d?.nivel >= 2) r.push(`Riesgo ${d.nivel > 2 ? "muy alto" : "alto"} de inundación en Machala.`);
+  const i = ks.map((k) => e.inamhi?.[k]).filter((x) => x && Date.parse(x.ini) <= ya && Date.parse(x.fin) > ya).sort((x, y) => y.nivel - x.nivel)[0];
+  if (i) { const f = enEC(i.fin); r.push(`INAMHI: advertencia ${i.grado.toLowerCase()} hasta ${f.slice(0, 10) === hoy ? `las ${f.slice(11, 16)}` : `el ${diaLargo(f.slice(0, 10)).replace(/^\S+ /, "")}`}.`); }
+  return { ...son, texto: r.join(" ") };
+}
 async function felicitar(env, f) {
   const t = f.toISOString().slice(0, 15), tarde = t === "2027-01-01T14:0";
   if (!tarde && t !== "2027-01-01T05:0") return;
@@ -815,7 +837,7 @@ async function felicitar(env, f) {
     cursor = k.list_complete ? null : k.cursor;
   } while (cursor);
   const lotes = [];
-  for (let i = 0; i < van.length; i += 5) lotes.push({ aviso: SALUDO, tipo: "saludo", ids: van.slice(i, i + 5) });
+  for (let i = 0; i < van.length; i += 5) lotes.push({ tipo: "saludo", ids: van.slice(i, i + 5) });
   await Promise.all(lotes.map((l) => env.YO.fetch("https://interno/api/vigia/calles", { method: "POST", headers: { Authorization: "Bearer " + env.CLAVE_VIGIA }, body: JSON.stringify(l) }).then((r) => r.text()).then((r) => console.log("saludo", r)).catch((e) => console.error("saludo", e))));
 }
 
