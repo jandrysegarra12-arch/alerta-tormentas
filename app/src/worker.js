@@ -802,27 +802,21 @@ async function guardia(env, f, { estado, vence }) {
 }
 
 // Saludo de año nuevo: el 1 de enero de 2027 a las 00:00, una sola vez. A quien tiene horas de silencio a esa hora le llega a las 9.
-// El texto cuenta como esta el tiempo a esa hora y que se espera ese dia en las ciudades de cada persona.
+// Una frase corta: la tormenta de ese momento o, si no hay, la lluvia que se espera ese dia en las ciudades de cada persona.
 export function saludar(claves, e, ya) {
-  const ks = claves.filter((k) => NOMBRES[k]), a = enEC(ya), hoy = a.slice(0, 10), H = +a.slice(11, 13), r = [], de = (l) => lista(l.map((k) => NOMBRES[k]));
-  const son = { titulo: "Feliz año 2027", nivel: 0, lugar: "app", dura: 21600 };
-  if (!e || !ks.length || ya - Date.parse(e.hora) > 45 * 6e4) return { ...son, texto: "Que este año la lluvia te encuentre siempre bajo techo y las calles no se inunden." };
+  const ks = claves.filter((k) => NOMBRES[k]), a = enEC(ya), hoy = a.slice(0, 10), H = +a.slice(11, 13), son = { titulo: "Feliz año 2027", nivel: 0, lugar: "app", dura: 10800 };
+  if (!e || !ks.length || ya - Date.parse(e.hora) > 45 * 6e4) return { ...son, texto: "Que este año la lluvia te encuentre siempre bajo techo." };
   const c = componer(ks, e.lugares, 2);
-  r.push(c.nivel ? `A las ${a.slice(11, 16)}: ${c.titulo[0].toLowerCase()}${c.titulo.slice(1)}.` : `A las ${a.slice(11, 16)} no hay tormenta en ${ks.length > 2 ? "tus ciudades" : de(ks)}.`);
+  if (c.nivel) return { ...son, dura: 2400, texto: `Ahora: ${c.titulo[0].toLowerCase()}${c.titulo.slice(1)}.` };
+  // primera hora con lluvia que cuenta (1 mm o mas) en lo que queda del dia
   const con = ks.map((k) => {
     const p = e.pronostico?.[k]; if (!p?.ventanas) return null;
-    const b = Math.round((Date.parse(hoy) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = [];
-    for (const x of p.ventanas) if (x.fin > b + H && x.ini < b + 24) { const i = Math.max(x.ini - b, H), f = Math.min(x.fin - b, 24), u = v.at(-1); if (u && i - u.f <= 1) { u.f = f; u.mm += x.mm; } else v.push({ i, f, mm: x.mm }); }
-    const w = v.filter((x) => x.mm >= 1).sort((x, y) => y.mm - x.mm).slice(0, 2).sort((x, y) => x.i - y.i);
-    return { k, w, mm: Math.round(w.reduce((n, x) => n + x.mm, 0)) };
-  }).filter(Boolean), si = con.filter((x) => x.w.length), hh = (h) => (h === 24 ? "24:00" : h2(h));
-  if (si.length) r.push(`Recuerda que hoy hay lluvia probable en ${NOMBRES[si[0].k]} ${si[0].w.map((x) => `de ${hh(x.i)} a ${hh(x.f)}`).join(" y ")}, ${si[0].mm} mm${si.length > 1 ? `, y también en ${de(si.slice(1).map((x) => x.k))}` : ""}.`);
-  else if (con.length) r.push(`Recuerda que hoy no se espera lluvia importante${ks.length > 2 ? "" : ` en ${de(ks)}`}.`);
-  const d = ks.includes("machala") && (e.inundacion?.dias || []).find((x) => x.fecha === hoy);
-  if (d?.nivel >= 2) r.push(`Riesgo ${d.nivel > 2 ? "muy alto" : "alto"} de inundación en Machala.`);
-  const i = ks.map((k) => e.inamhi?.[k]).filter((x) => x && Date.parse(x.ini) <= ya && Date.parse(x.fin) > ya).sort((x, y) => y.nivel - x.nivel)[0];
-  if (i) { const f = enEC(i.fin); r.push(`INAMHI: advertencia ${i.grado.toLowerCase()} hasta ${f.slice(0, 10) === hoy ? `las ${f.slice(11, 16)}` : `el ${diaLargo(f.slice(0, 10)).replace(/^\S+ /, "")}`}.`); }
-  return { ...son, texto: r.join(" ") };
+    const b = Math.round((Date.parse(hoy) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = p.ventanas.filter((x) => x.fin > b + H && x.ini < b + 24 && x.mm >= 1);
+    return { n: NOMBRES[k], i: v.length ? Math.max(v[0].ini - b, H) : null };
+  }).filter(Boolean), si = con.filter((x) => x.i != null), i = Math.min(...si.map((x) => x.i));
+  if (!con.length) return { ...son, texto: "Sin tormenta por ahora." };
+  if (!si.length) return { ...son, texto: "Sin tormenta por ahora. Hoy no se espera lluvia importante." };
+  return { ...son, texto: `Sin tormenta por ahora. Hoy se espera lluvia en ${si.length > 2 && si.length === ks.length ? "tus ciudades" : lista(si.map((x) => x.n))}${i > H ? ` desde las ${h2(i)}` : ""}.` };
 }
 async function felicitar(env, f) {
   const t = f.toISOString().slice(0, 15), tarde = t === "2027-01-01T14:0";
