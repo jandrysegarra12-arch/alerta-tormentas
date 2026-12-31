@@ -137,14 +137,24 @@ Machala. El pronóstico por horas del INAMHI solo cubre las ocho siguientes y no
 
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 
+## Cambiar la app
+La guía completa está en [AGENTS.md](AGENTS.md). En corto:
+- **Pruebas:** `python pruebas/probar.py` revisa en unos segundos los avisos, los textos, el servidor y las pantallas en cuatro tamaños. Incluye
+  la repetición de 185 lecturas reales y 7 680 combinaciones de título y porcentaje. No usa claves ni toca la app publicada.
+- **Publicación:** al subir un cambio a `main`, GitHub repite las pruebas, publica en Cloudflare y compara lo publicado con el código. Si algo
+  falla, no se publica o se vuelve a la versión anterior, y el dueño recibe una notificación.
+- **Respaldos:** la revisión del cielo corre la última versión que pasó las pruebas (rama `estable`) y, si falla, la que funcionaba antes
+  (rama `anterior`). Cada tarea de IA tiene un segundo modelo de otra empresa. Las versiones de las librerías van fijas.
+
 ## Instalar tu propia copia
 - Servidor: en `app/`, crear `.dev.vars` con `VAPID_PRIVADA` (clave P-256 en formato JWK) y `CLAVE_VIGIA`, y ejecutar
   `wrangler deploy --secrets-file .dev.vars`. Antes, crear la base con `wrangler d1 create alerta-reportes`, poner su id en `wrangler.jsonc` y ejecutar `wrangler d1 execute alerta-reportes --remote --file reportes.sql`. Cambiar `ORIGEN` en `wrangler.jsonc`. El panel privado se activa guardando en KV la clave `dueno` con el id de tu suscripción (`sub:...`).
 - Enlace corto (opcional): copiar `app/public/*`, `_worker.js` y `_routes.json` a `app/enlace/dist` y ejecutar `wrangler pages deploy` allí.
-- Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio y cambiar `APP_URL` en `.github/workflows/vigia.yml`.
+- Vigilante: guardar `CLAVE_VIGIA` como secreto del repositorio, cambiar `APP_URL` en `.github/workflows/vigia.yml` y crear las ramas `estable` y `anterior` desde `main`.
+- Publicación automática: cambiar las direcciones en `herramientas/publicar.mjs` y guardar los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` en GitHub.
 - Arranque cada 10 minutos: crear en GitHub un permiso (*fine-grained token*) solo para este repositorio, con *Actions: Read and write* y sin vencimiento, y guardarlo con `wrangler secret put GITHUB_TOKEN`.
 
-**Cuidado automático.** GitHub apaga las tareas programadas de un proyecto público a los 60 días sin cambios; el servidor lo confirma encendido una vez al día y, si lo encuentra apagado, lo enciende y repite el arranque. Los equipos del dueño reciben una notificación, entre las 6:00 y las 22:00, si pasan más de 40 minutos sin revisión, si el permiso de GitHub deja de servir o si está por vencer (30, 14, 7, 3 y 1 días antes). Para detener la app a propósito, quitar `GITHUB_TOKEN` del servidor y luego apagar la tarea en GitHub.
+**Cuidado automático.** GitHub apaga las tareas programadas de un proyecto público a los 60 días sin cambios; el servidor lo confirma encendido una vez al día y, si lo encuentra apagado, lo enciende y repite el arranque. Los equipos del dueño reciben una notificación, entre las 6:00 y las 22:00, si pasan más de 40 minutos sin revisión, si el permiso de GitHub deja de servir o si está por vencer (30, 14, 7, 3 y 1 días antes), y después del repaso diario si hubo un problema grave o el mismo tres días seguidos. Al tocarla se abre el panel, que copia una instrucción con los datos de la semana para que una IA busque la causa. Para detener la app a propósito, quitar `GITHUB_TOKEN` del servidor y luego apagar la tarea en GitHub.
 
 ## Datos y créditos
 GOES-19 (NOAA, dominio público) · INAMHI · observaciones METAR (NOAA AWC) · [MET Norway / Yr](https://api.met.no/) (CC BY 4.0) · [wttr.in](https://wttr.in) (World Weather Online) · [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Blue Marble (NASA) · Natural Earth · cantones: INEC y OCHA ROLAC 2019, vía [geoBoundaries](https://www.geoboundaries.org) (CC BY 3.0 IGO), simplificados ·
