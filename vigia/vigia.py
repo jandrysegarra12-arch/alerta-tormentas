@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import os
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -234,6 +235,11 @@ def frase_hora(p, ahora):
     return f"La lluvia empezaría cerca de las {en(i)}." if p[0] < U / 2 and mx >= 0.5 else f"Lluvia {es} desde las {en(i)}."
 
 
+def ya_moja(t):
+    """Quita de la frase lo que solo vale antes de que llueva: cuando empezaria la lluvia y como estaria antes de la zona activa."""
+    return re.sub(r"La lluvia empezaría a las? \d+:\d+ y la", "La", t).replace(" Antes, posible lluvia.", "")
+
+
 def rematar(e, n, o, gente, ahora):
     """Ultimo paso: junta la tormenta, la probabilidad y lo observado en tierra para que titulo, texto y cifras digan lo mismo."""
     pm, hace = max(e["h60"]) if e.get("h60") else None, (ahora - datetime.fromisoformat(o["hora"])).total_seconds() / 60 if o else 999
@@ -249,17 +255,27 @@ def rematar(e, n, o, gente, ahora):
         como = "Llueve fuerte" if q["fuerte"] else "Llueve"
         if e["tipo"] == "nada":
             e.update(titulo=f"{como} en {n}", texto=f"Lluvia {quien}. Sin tormenta sobre la ciudad.")
-        elif e.get("clase") == "exterior" and e["tipo"] == "aqui" and not e.get("activa"):
+        elif e.get("clase") == "exterior" and not (e["tipo"] == "aqui" and e.get("activa")):
             e.update(titulo=f"{como} en {n}", texto=f"Lluvia {quien}. {e['texto']}")
         else:
+            e.update({q: ya_moja(e[q]) for q in ("texto", "frase") if e.get(q)})
             e["texto"] = f"Ya llueve, {quien}. {e['texto']}"
         if e.get("frase"):
             e["frase"] = f"Ya llueve. {e['frase']}"
     elif e["tipo"] == "nada" and pm is not None and pm >= 100 * ajuste.LLUEVE and (e.get("revision") or {}).get("decision") != "no_llueve":
         e.update(titulo=f"{'Lluvia probable' if pm >= 50 else 'Posible lluvia'} en {n}", texto="Lluvia de nubes bajas o de los bordes de una tormenta cercana, sin tormenta sobre la ciudad.")
+    elif e.get("clase") == "exterior" and e["tipo"] != "nada" and pm is not None:
+        # solo el borde de la tormenta cubre la ciudad o va hacia ella: lo que se dice depende de la probabilidad, igual que en las demas
+        if e["tipo"] == "aqui" and e.get("activa"):
+            antes = "lluvia probable" if e["h60"][0] >= 50 else "posible lluvia" if e["h60"][0] >= 100 * ajuste.LLUEVE else "poca probabilidad de lluvia"
+            e.update({q: e[q].replace("Antes, posible lluvia.", f"Antes, {antes}.") for q in ("texto", "frase") if e.get(q)})
+        elif pm >= 100 * ajuste.LLUEVE:
+            e["titulo"] = f"{'Lluvia probable' if pm >= 50 else 'Posible lluvia'} en {n}"
+        else:
+            e.update(titulo=f"Nube de tormenta {'sobre' if e['tipo'] == 'aqui' else 'en camino a'} {n}", texto=f"Por ahora con poca probabilidad de lluvia. {e['texto']}")
     elif e["tipo"] == "viene" and e.get("h60") and e["h60"][0] >= 50 and e.get("clase") != "exterior":
         # el centro no ha llegado, pero los bordes ya mojan: asi la hora de llegada no contradice la probabilidad de ahora
-        e.update({q: "Ya puede estar lloviendo. " + e[q].replace("Llegaría a", "El centro de la tormenta llegaría a", 1) for q in ("texto", "frase") if e.get(q)})
+        e.update({q: "Ya puede estar lloviendo. " + ya_moja(e[q]).replace("Llegaría a", "El centro de la tormenta llegaría a", 1) for q in ("texto", "frase") if e.get(q)})
     elif e["tipo"] == "aqui" and e.get("eta") == 0 and pm is not None and not importancia(e) and not e["rayos15"] and not e.get("activa") and e.get("clase") != "exterior":
         # la nube esta encima, pero nada indica que moje: se dice asi y no "tormenta en la ciudad"
         e.update(titulo=f"Nube de tormenta sobre {n}", texto=f"Por ahora con poca probabilidad de lluvia. {e['texto']}")
