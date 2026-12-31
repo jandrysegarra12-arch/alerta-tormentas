@@ -229,25 +229,39 @@ async function verMarcador(env) {
   return contarMarcador(q.results);
 }
 // Repaso de cada mañana: el codigo cuenta lo que paso ayer y decide el estado; la IA lo comenta al dueño en palabras simples, sin cifras
-const FUENTE = { bandas: "bandas infrarrojas del satélite", inamhi: "advertencias del INAMHI", aeropuertos: "aeropuertos", pronostico: "pronóstico de los modelos", marcador: "marcador", calibrar: "ajuste semanal", huaquillas: "estación de Huaquillas", portovelo: "estación de Portovelo" };
+const FUENTE = { bandas: "bandas infrarrojas del satélite", inamhi: "advertencias del INAMHI", aeropuertos: "aeropuertos", pronostico: "pronóstico de los modelos", marcador: "marcador", calibrar: "ajuste semanal", huaquillas: "estación de Huaquillas", portovelo: "estación de Portovelo", ia: "modelo principal de IA" };
 export function contarAyer({ cuenta, horas, marca }) {
   const c = (k) => cuenta[k] || 0, ll = horas.filter((x) => x.v > 0), fu = horas.filter((x) => x.v === 2), av = horas.filter((x) => x.av);
   return {
     revisiones: c("revision"), revisiones_esperadas: 144, avisos_de_tormenta: c("aviso:tormenta"), avisos_en_total: Object.entries(cuenta).reduce((s, [k, n]) => s + (/^aviso:(?!error|abierto)/.test(k) ? n : 0), 0), avisos_que_fallaron: c("aviso:error"),
     horas_observadas: horas.length, horas_con_lluvia: ll.length, horas_con_lluvia_avisadas: ll.filter((x) => x.av).length, horas_con_lluvia_fuerte: fu.length, horas_con_lluvia_fuerte_avisadas: fu.filter((x) => x.av).length, horas_avisadas_sin_lluvia: av.filter((x) => !x.v).length,
     pronosticos_comparados: marca.casos, aciertos_app: marca.fuentes.app.bien, aciertos_open_meteo: marca.fuentes.openmeteo.bien, aciertos_yr: marca.fuentes.yr.bien,
-    fuentes_con_fallas: Object.entries(cuenta).filter(([k, n]) => k.startsWith("falla:") && n >= 3).map(([k, n]) => ({ fuente: FUENTE[k.slice(6)] || k.slice(6), veces: n })).sort((a, b) => b.veces - a.veces).slice(0, 4),
+    version_con_fallas: c("falla:version"),
+    fuentes_con_fallas: Object.entries(cuenta).filter(([k, n]) => k.startsWith("falla:") && k !== "falla:version" && n >= 3).map(([k, n]) => ({ fuente: FUENTE[k.slice(6)] || k.slice(6), veces: n })).sort((a, b) => b.veces - a.veces).slice(0, 4),
   };
 }
 // las cifras las escribe el codigo; el comentario de la IA solo se muestra si no trae ningun numero
 export function textoRepaso(d) {
-  const caidas = d.fuentes_con_fallas.filter((x) => x.veces >= 20).map((x) => x.fuente), graves = [d.revisiones < 100 && "hubo menos revisiones de las esperadas y pudo pasar una tormenta sin aviso", d.horas_con_lluvia_fuerte - d.horas_con_lluvia_fuerte_avisadas >= 2 && "llovió fuerte varias horas sin que hubiera aviso"].filter(Boolean);
-  const leves = [caidas.length && `no respondió muchas veces: ${caidas.join(", ")}; la app siguió con las demás fuentes`, d.avisos_que_fallaron > 3 && "algunos avisos no llegaron a los celulares", d.horas_avisadas_sin_lluvia >= 6 && d.horas_avisadas_sin_lluvia > 2 * d.horas_con_lluvia_avisadas && "hubo muchas más horas con aviso y sin lluvia que con aviso y lluvia"].filter(Boolean);
+  const caidas = d.fuentes_con_fallas.filter((x) => x.veces >= 20).map((x) => x.fuente);
+  // [clave, es grave, motivo]: la clave permite saber si es el mismo problema de otros dias; cada fuente caida tiene la suya
+  const m = [
+    d.revisiones < 100 && ["revisiones", true, "hubo menos revisiones de las esperadas y pudo pasar una tormenta sin aviso"],
+    d.version_con_fallas >= 3 && ["version", true, "la última versión de la app falló al revisar el cielo y se usó la anterior"],
+    d.horas_con_lluvia_fuerte - d.horas_con_lluvia_fuerte_avisadas >= 2 && ["fuerte", true, "llovió fuerte varias horas sin que hubiera aviso"],
+    caidas.length && [caidas, false, `no respondió muchas veces: ${caidas.join(", ")}; la app siguió con las demás fuentes`],
+    d.avisos_que_fallaron > 3 && ["envios", false, "algunos avisos no llegaron a los celulares"],
+    d.horas_avisadas_sin_lluvia >= 6 && d.horas_avisadas_sin_lluvia > 2 * d.horas_con_lluvia_avisadas && ["demas", false, "hubo muchas más horas con aviso y sin lluvia que con aviso y lluvia"],
+  ].filter(Boolean);
   const l = [`Hubo ${d.revisiones} de ${d.revisiones_esperadas} revisiones y salieron ${d.avisos_de_tormenta} avisos de tormenta.`];
   if (d.horas_observadas) l.push(d.horas_con_lluvia ? `En las ciudades con estación llovió ${d.horas_con_lluvia} de ${d.horas_observadas} horas observadas; en ${d.horas_con_lluvia_avisadas} había aviso.${d.horas_con_lluvia_fuerte ? ` Con lluvia fuerte hubo ${d.horas_con_lluvia_fuerte}, y en ${d.horas_con_lluvia_fuerte_avisadas} había aviso.` : ""}${d.horas_avisadas_sin_lluvia ? ` En ${d.horas_avisadas_sin_lluvia} horas había aviso y no llovió.` : ""}` : `En las ciudades con estación no llovió en las ${d.horas_observadas} horas observadas${d.horas_avisadas_sin_lluvia ? `; en ${d.horas_avisadas_sin_lluvia} había aviso` : ""}.`);
   if (d.pronosticos_comparados) l.push(`El pronóstico acertó ${d.aciertos_app} de ${d.pronosticos_comparados}; Open-Meteo, ${d.aciertos_open_meteo}, y yr.no, ${d.aciertos_yr}.`);
   if (d.fuentes_con_fallas.length) l.push(`No respondieron algunas veces: ${d.fuentes_con_fallas.map((x) => `${x.fuente} (${x.veces})`).join(", ")}.`);
-  return { estado: graves.length ? "mal" : leves.length ? "vigilar" : "bien", motivos: [...graves, ...leves], texto: l.join(" ") };
+  return { estado: m.some((x) => x[1]) ? "mal" : m.length ? "vigilar" : "bien", motivos: m.map((x) => x[2]), claves: Object.fromEntries(m.flatMap((x) => [x[0]].flat().map((k) => [k, x[2]]))), graves: m.filter((x) => x[1]).map((x) => x[0]), texto: l.join(" ") };
+}
+// Problema por el que se avisa al dueño: uno grave, o el mismo tres dias seguidos. No se repite el aviso de un mismo problema en dos
+// dias si es grave ni en seis si no lo es. `previos` va del mas reciente al mas antiguo
+export function pideArreglo(hoy, previos) {
+  return Object.keys(hoy.claves).find((k) => (hoy.graves.includes(k) || previos.slice(0, 2).filter((x) => x.claves?.[k]).length === 2) && !previos.slice(0, hoy.graves.includes(k) ? 2 : 6).some((x) => x.avisada === k)) || null;
 }
 export const repasoValido = (r) => typeof r?.texto === "string" && r.texto.length > 30 && r.texto.length < 500 && !/\d/.test(r.texto);
 async function repasar(env) {
@@ -261,15 +275,15 @@ async function repasar(env) {
   ])).map((x) => x.results);
   const d = contarAyer({ cuenta: Object.fromEntries(cuenta.map((x) => [x.clave, x.n])), horas, marca: contarMarcador(marca) }), fijo = textoRepaso(d);
   let r = null;
+  const antes = await q("SELECT dia, d FROM repasos WHERE dia < ? ORDER BY dia DESC LIMIT 6", dia).all(), pide = pideArreglo(fijo, antes.results.map((x) => JSON.parse(x.d)));
   if (env.AI) try {
-    const antes = await q("SELECT dia, d FROM repasos WHERE dia < ? ORDER BY dia DESC LIMIT 6", dia).all();
-    const x = await env.AI.run(MODELO, { max_tokens: 1500, temperature: 0.2, reasoning_effort: "medium", messages: [
+    const x = await usarIA(env, MODELO, { max_tokens: 1500, temperature: 0.2, reasoning_effort: "medium", messages: [
       { role: "system", content: "Cada mañana comentas a su dueño, que no es técnico, cómo funcionó ayer una app de avisos de tormenta de El Oro, Ecuador. Las cifras ya se le muestran aparte. Recibes el estado de ayer con sus motivos y los de días anteriores. Escribe una o dos oraciones cortas, sin ningún número: qué significan los motivos de ayer para quien usa la app y, solo si el mismo motivo ya salió en días anteriores, que se está repitiendo y conviene revisarlo. Si no hay motivos, di que funcionó con normalidad. No agregues causas, soluciones ni problemas que no estén en los motivos. Tono profesional, sin saludos." },
       { role: "user", content: JSON.stringify({ ayer: { estado: fijo.estado, motivos: fijo.motivos }, dias_anteriores: antes.results.map((x) => { const y = JSON.parse(x.d); return { dia: x.dia, estado: y.estado, motivos: y.motivos }; }) }) }], response_format: { type: "json_schema", json_schema: { name: "repaso", strict: true, schema: { type: "object", additionalProperties: false, required: ["texto"], properties: { texto: { type: "string" } } } } } });
-    await sumar(env, [["ia:neuronas", x.usage?.neurons || ((x.usage?.prompt_tokens || 0) * 31818 + (x.usage?.completion_tokens || 0) * 68182) / 1e6]]);
-    const t = x.choices?.[0]?.message?.content ?? x.response; r = typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t;
+    await sumar(env, [["ia:neuronas", x.neuronas]]); r = x.json;
   } catch (e) { console.error("repaso", e); }
-  await q("INSERT OR REPLACE INTO repasos (dia, d) VALUES (?, ?)", dia, JSON.stringify({ ...fijo, comentario: repasoValido(r) ? r.texto.trim() : null, datos: d })).run();
+  await q("INSERT OR REPLACE INTO repasos (dia, d) VALUES (?, ?)", dia, JSON.stringify({ ...fijo, comentario: repasoValido(r) ? r.texto.trim() : null, avisada: pide, datos: d })).run();
+  if (pide) await avisarDueno(env, { titulo: "La app necesita una revisión", texto: `Ayer ${fijo.claves[pide]}. En el panel está la instrucción para Gemini.`, panel: true });
 }
 // ultima respuesta de cada persona en los ultimos 40 minutos
 async function contar(env) {
@@ -322,6 +336,11 @@ async function llavePanel(env, dueno) {
 }
 // Equipos del dueño (celular y computadora): reciben la llave al activar los avisos.
 const equiposDueno = async (env) => (await env.DATOS.get("duenos", "json")) || [];
+async function avisarDueno(env, a) {
+  const l = [];
+  for (const id of await equiposDueno(env)) l.push(await empujar(env, id, () => ({ nivel: 2, lugar: "app", ...a })).catch((x) => "error " + x.message));
+  console.log("dueño", a.titulo, l.join()); return l;
+}
 // Si el dueño reinstala la app recupera el panel con su codigo personal (en KV se guarda solo la huella del codigo).
 async function recuperarPanel(req, env) {
   const d = await cuerpoJson(req, 2000), hoy = diaEC();
@@ -370,39 +389,54 @@ async function panel(req, env) {
   // las ciudades salen de los celulares con avisos activos: es lo que cada persona eligio
   const viven = {}, siguen = {};
   for (const s of subs) { const l = s.lugares || [], c = s.casa || l[0]; if (c) viven[c] = (viven[c] || 0) + 1; for (const k of l) siguen[k] = (siguen[k] || 0) + 1; }
-  const [e, marcador] = await Promise.all([env.DATOS.get("estado", "json"), verMarcador(env)]);
+  const [e, marcador, guardia] = await Promise.all([env.DATOS.get("estado", "json"), verMarcador(env), env.DATOS.get("guardia", "json")]);
   return json({
     marcador, repasos: repasos.map((x) => ({ dia: x.dia, ...JSON.parse(x.d) })), llovieron: llovieron[0], calibrado: e?.calibrado,
     hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0, soloMiraron: curiosos[0].n }, equipos,
     nota: { ...prom[0], por: Object.fromEntries(notas.map((x) => [x.estrellas, x.n])), comentarios: coment },
     avisos: { activos: subs.length, viven, siguen }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
     calles: inun.map((x) => ({ ...x, lugar: [nombrar(x.calle).n, nombrar(x.calle).d].filter(Boolean).join(", ") })), reportes: rep[0], decisiones: dec.map((x) => ({ t: x.t, lugar: x.lugar, ...JSON.parse(x.d) })),
-    sistema: e && { hora: e.hora, imagen: e.imagen, rayos: e.rayos_ok, inamhi: e.inamhi_ok, aeropuertos: Object.keys(e.aeropuertos || {}).length, pronostico: e.hora_pron, ajuste: e.ajuste },
+    sistema: e && { hora: e.hora, imagen: e.imagen, rayos: e.rayos_ok, inamhi: e.inamhi_ok, aeropuertos: Object.keys(e.aeropuertos || {}).length, pronostico: e.hora_pron, ajuste: e.ajuste, guardia },
   });
 }
 
+/* ---------- IA: si el modelo principal falla o Cloudflare lo retira, contesta el de respaldo ---------- */
+// neuronas por millon de tokens de entrada y de salida, por si Cloudflare no informa el gasto
+const GASTO_IA = { "@cf/openai/gpt-oss-120b": [31818, 68182], "@cf/google/gemma-4-26b-a4b-it": [9091, 27273], "@cf/mistralai/mistral-small-3.1-24b-instruct": [31909, 50455] };
+const MODELO = ["@cf/openai/gpt-oss-120b", "@cf/google/gemma-4-26b-a4b-it"], OJO = ["@cf/google/gemma-4-26b-a4b-it", "@cf/mistralai/mistral-small-3.1-24b-instruct"];
+// devuelve {json, texto, neuronas} o {error, neuronas}; con response_format, una respuesta que no se puede leer cuenta como falla
+export async function usarIA(env, modelos, { reasoning_effort, ...op }) {
+  let neuronas = 0, error = "sin IA";
+  for (const m of modelos) try {
+    const r = await env.AI.run(m, { ...op, ...(m.includes("gpt-oss") && reasoning_effort && { reasoning_effort }), ...(m.includes("gemma") && { chat_template_kwargs: { enable_thinking: false } }) });
+    const u = r.usage || {}, [a, b] = GASTO_IA[m] || [32000, 70000], t = r.choices?.[0]?.message?.content ?? r.response ?? "";
+    neuronas += u.neurons || ((u.prompt_tokens || 0) * a + (u.completion_tokens || 0) * b) / 1e6;
+    const json = !op.response_format ? null : typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t;
+    if (op.response_format && (!json || typeof json !== "object")) throw new Error("respuesta incompleta");
+    if (m !== modelos[0]) await sumar(env, [["falla:ia", 1]]).catch(() => {}); // el repaso diario lo cuenta
+    return { json, texto: typeof t === "string" ? t : "", neuronas: Math.round(neuronas * 10) / 10 };
+  } catch (e) { error = String(e.message || e).slice(0, 160); console.error("IA", m, error); }
+  return { error, neuronas: Math.round(neuronas * 10) / 10 };
+}
+
 /* ---------- IA que revisa los reportes ---------- */
-const MODELO = "@cf/openai/gpt-oss-120b", TOPE_NEURONAS = 7000; // la cuota gratuita es de 10 000 al dia
+const TOPE_NEURONAS = 7000; // la cuota gratuita es de 10 000 al dia
 async function pensar(req, env) {
   const d = await cuerpoJson(req, 3e4), u = await env.REPORTES.prepare("SELECT n FROM conteo WHERE dia = ? AND clave = 'ia:neuronas'").bind(diaEC()).first();
   if (!env.AI) return json({ error: "sin IA" });
   if (u?.n >= TOPE_NEURONAS) return json({ error: "cuota del día usada" });
-  try {
-    const r = await env.AI.run(MODELO, {
-      messages: [{ role: "system", content: d.sistema }, { role: "user", content: d.datos }], max_tokens: 2500, temperature: 0.2, reasoning_effort: "medium",
-      response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: d.esquema } },
-    });
-    const gasto = r.usage?.neurons || ((r.usage?.prompt_tokens || 0) * 31818 + (r.usage?.completion_tokens || 0) * 68182) / 1e6;
-    await sumar(env, [["ia:revisiones", 1], ["ia:neuronas", Math.round(gasto * 10) / 10]]);
-    const t = r.choices?.[0]?.message?.content ?? r.response;
-    return json({ respuesta: typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t, neuronas: gasto });
-  } catch (e) { console.error("IA", e); await sumar(env, [["ia:fallos", 1]]); return json({ error: String(e.message || e).slice(0, 160) }); }
+  const x = await usarIA(env, MODELO, {
+    messages: [{ role: "system", content: d.sistema }, { role: "user", content: d.datos }], max_tokens: 2500, temperature: 0.2, reasoning_effort: "medium",
+    response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: d.esquema } },
+  });
+  await sumar(env, [[x.error ? "ia:fallos" : "ia:revisiones", 1], ["ia:neuronas", x.neuronas]]);
+  return json(x.error ? { error: x.error, neuronas: x.neuronas } : { respuesta: x.json, neuronas: x.neuronas });
 }
 
 /* ---------- calles inundadas: cada persona envia su reporte con una foto, que una IA revisa antes de que alguien la vea ---------- */
 const hayCalle = (id) => typeof id === "string" && Object.hasOwn(TRAMOS, id);
 const nombrar = (id) => { const [n, x, b, de] = TRAMOS[id] || [id, "", "", ""]; return { n, d: [x, b].filter(Boolean).join(", "), de }; };
-const OJO = "@cf/google/gemma-4-26b-a4b-it", TOPE_FOTOS = 5500, DURA_CALLE = 3 * 3600, BAJARON = 3;
+const TOPE_FOTOS = 5500, DURA_CALLE = 3 * 3600, BAJARON = 3;
 const ALTURA = { 1: "hasta el tobillo", 2: "hasta la rodilla", 3: "sobre la rodilla" }, fechaEC = (t) => new Date((t - 18000) * 1000).toISOString().slice(0, 10);
 const GUIA_FOTO = `Revisas fotos que la gente envía para reportar calles inundadas en Machala, Ecuador. Algunas personas mandan bromas o fotos que no corresponden, y publicar un reporte falso es peor que rechazar uno verdadero. Mira la foto y responde en este orden.
 "veo": en una frase corta, qué hay en el suelo y qué toca el agua (bordillo, vereda, llantas, piernas, puertas).
@@ -439,24 +473,22 @@ export function limpiarFoto(b) {
   return null;
 }
 async function mirarFoto(env, b64) {
-  const r = await env.AI.run(OJO, {
+  const r = await usarIA(env, OJO, {
     messages: [{ role: "system", content: GUIA_FOTO }, { role: "user", content: [{ type: "text", text: "Revisa esta foto." }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + b64 } }] }],
-    max_tokens: 1500, temperature: 0, chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_schema", json_schema: { name: "foto", strict: true, schema: FORMA_FOTO } },
+    max_tokens: 1500, temperature: 0, response_format: { type: "json_schema", json_schema: { name: "foto", strict: true, schema: FORMA_FOTO } },
   });
-  await sumar(env, [["ia:fotos", 1], ["ia:neuronas", Math.round((r.usage?.neurons || ((r.usage?.prompt_tokens || 0) * 9091 + (r.usage?.completion_tokens || 0) * 27273) / 1e6) * 10) / 10]]);
-  const t = r.choices?.[0]?.message?.content ?? r.response, j = typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t;
-  if (!j?.agua || !j.lugar) throw new Error("respuesta incompleta");
-  return j;
+  await sumar(env, [["ia:fotos", 1], ["ia:neuronas", r.neuronas]]);
+  if (r.error) throw new Error(r.error);
+  if (!r.json.agua || !r.json.lugar) throw new Error("respuesta incompleta");
+  return r.json;
 }
 // comunicados que se publican como imagen (pagina de la UTMACH): devuelve el texto escrito en ella
 async function leerImagen(req, env) {
   const d = await cuerpoJson(req, 3e6), u = await env.REPORTES.prepare("SELECT n FROM conteo WHERE dia = ? AND clave = 'ia:neuronas'").bind(diaEC()).first();
   if (!env.AI || u?.n >= TOPE_FOTOS) return json({ error: "sin IA" });
-  try {
-    const r = await env.AI.run(OJO, { messages: [{ role: "user", content: [{ type: "text", text: "Copia el texto escrito en esta imagen, en orden y sin agregar nada. Si no tiene texto, responde: sin texto." }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + d.foto } }] }], max_tokens: 1200, temperature: 0, chat_template_kwargs: { enable_thinking: false } });
-    await sumar(env, [["ia:neuronas", Math.round((r.usage?.neurons || ((r.usage?.prompt_tokens || 0) * 9091 + (r.usage?.completion_tokens || 0) * 27273) / 1e6) * 10) / 10]]);
-    return json({ texto: String(r.choices?.[0]?.message?.content ?? r.response ?? "").slice(0, 3000) });
-  } catch (e) { console.error("IA", e); return json({ error: String(e.message || e).slice(0, 160) }); }
+  const r = await usarIA(env, OJO, { messages: [{ role: "user", content: [{ type: "text", text: "Copia el texto escrito en esta imagen, en orden y sin agregar nada. Si no tiene texto, responde: sin texto." }, { type: "image_url", image_url: { url: "data:image/jpeg;base64," + d.foto } }] }], max_tokens: 1200, temperature: 0 });
+  await sumar(env, [["ia:neuronas", r.neuronas]]);
+  return json(r.error ? { error: r.error } : { texto: r.texto.slice(0, 3000) });
 }
 // por que no se acepta una foto; vacio si es una calle inundada
 export function peroFoto(j) {
@@ -680,10 +712,9 @@ async function preguntar(req, env) {
   const T = temas(p), datos = [...contexto(e, k, ya, k === "machala" && T.has("agua") ? await verCalles(env) : [], T), horaDe(p, ya)].filter(Boolean).join("\n");
   let r = null, gasto = 0, opino = /segur[oa]? (salir|ir|pasar|manejar|viajar|conducir|cruzar|andar|caminar|estar)|conviene|peligro|deberia|recomiend/.test(p);
   for (let i = opino ? 2 : 0, falla = ""; i < 2 && !r; i++) try {
-    const x = await env.AI.run(MODELO, { messages: [{ role: "system", content: GUIA_PREGUNTA }, { role: "user", content: `DATOS\n${datos}\n\nPREGUNTA\n${q}${falla}` }], max_tokens: 700, temperature: 0.1, reasoning_effort: "low",
+    const x = await usarIA(env, MODELO, { messages: [{ role: "system", content: GUIA_PREGUNTA }, { role: "user", content: `DATOS\n${datos}\n\nPREGUNTA\n${q}${falla}` }], max_tokens: 700, temperature: 0.1, reasoning_effort: "low",
       response_format: { type: "json_schema", json_schema: { name: "respuesta", strict: true, schema: { type: "object", additionalProperties: false, required: ["sabe", "respuesta"], properties: { sabe: { type: "boolean" }, respuesta: { type: "string" } } } } } });
-    gasto += x.usage?.neurons || ((x.usage?.prompt_tokens || 0) * 31818 + (x.usage?.completion_tokens || 0) * 68182) / 1e6;
-    let t = x.choices?.[0]?.message?.content ?? x.response; if (typeof t === "string") t = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+    gasto += x.neuronas; const t = x.json;
     let s = String(t?.respuesta || "").replace(/\s+/g, " ").trim();
     // lo que viene de publicaciones se dice siempre, aunque la IA lo olvide
     if (k === "machala" && !/seg[uú]n|sin confirmar|publica/i.test(s) && datos.split("\n").some((x) => /^Con agua según prensa|sin luz según/.test(x) && x.split(":").at(-1).replace(/\.$/, "").split(", ").some((n) => n.length > 3 && s.includes(n.trim())))) s += " Según prensa y redes, sin confirmar.";
@@ -793,6 +824,10 @@ async function rutas(req, env, ctx) {
       return json({ ok: true });
     }
     if (r.endsWith("/pensar")) return pensar(req, env);
+    if (r.endsWith("/dueno")) { // resultado de publicar un cambio: solo para el dueño
+      const d = await cuerpoJson(req, 2e3);
+      return typeof d.titulo === "string" && typeof d.texto === "string" ? json(await avisarDueno(env, { titulo: d.titulo.slice(0, 80), texto: d.texto.slice(0, 400), nivel: d.nivel ? 2 : 0 })) : json({ error: "datos no válidos" }, 400);
+    }
     if (r.endsWith("/leer")) return leerImagen(req, env);
     if (r.endsWith("/calles")) {
       const d = await cuerpoJson(req, 2e4), e = d.tipo === "saludo" && (await env.DATOS.get("estado", "json")), res = await Promise.all(d.ids.slice(0, 5).map((id) => empujar(env, id, (s) => (d.tipo === "saludo" ? saludar(ciudades(s), e, Date.now()) : { ...d.aviso })).catch((e) => "error " + e.message)));
@@ -893,7 +928,7 @@ export async function arrancar(env, f) {
 const ATRASO = 2400, REPITE = 43200, PLAZOS = [1, 3, 7, 14, 30];
 // Decide que avisar al dueño. `g` es lo ya avisado; devuelve lo que queda anotado y los avisos.
 export function revisarGuardia(g, { ya, hora, estado, vence }) {
-  const n = { ...g }, avisos = [], di = (titulo, texto, nivel = 2) => avisos.push({ titulo, texto, nivel, lugar: "app" }), h = new Date((ya - 18000) * 1000).getUTCHours();
+  const n = { ...g }, avisos = [], di = (titulo, texto, nivel = 2) => avisos.push({ titulo, texto: nivel ? `${texto} En el panel está la instrucción para Gemini.` : texto, nivel, lugar: "app", panel: true }), h = new Date((ya - 18000) * 1000).getUTCHours();
   if (h < 6 || h >= 22) return { g: n, avisos }; // de noche no se molesta: sale a las seis
   const edad = hora ? ya - Math.floor(Date.parse(hora) / 1000) : 0;
   const cuando = hora && new Date(Date.parse(hora) - 18e6).toISOString().slice(5, 16).replace(/(\d\d)-(\d\d)T/, "$2/$1 a las ");
@@ -915,9 +950,7 @@ async function guardia(env, f, { estado, vence }) {
   const [e, antes] = await Promise.all([env.DATOS.get("estado", "json"), env.DATOS.get("guardia", "json")]);
   const { g, avisos } = revisarGuardia(antes || {}, { ya: Math.floor(f.getTime() / 1000), hora: e?.hora, estado, vence });
   if (JSON.stringify(g) !== JSON.stringify(antes || {})) await env.DATOS.put("guardia", JSON.stringify(g));
-  if (!avisos.length) return;
-  const ids = await equiposDueno(env);
-  for (const a of avisos) for (const id of ids) console.log("guardia", a.titulo, await empujar(env, id, () => ({ ...a })).catch((x) => "error " + x.message));
+  for (const a of avisos) await avisarDueno(env, a);
 }
 
 // Saludo de año nuevo: el 1 de enero de 2027 a las 00:00, una sola vez. A quien tiene horas de silencio a esa hora le llega a las 9.

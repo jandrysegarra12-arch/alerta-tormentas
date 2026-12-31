@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 msb/
 dist/
+.herramientas/
+capturas/
+package-lock.json

@@ -24,7 +24,7 @@ self.addEventListener("push", (e) => {
       renotify: true,
       vibrate: d.nivel >= 3 ? [120, 60, 120, 60, 700, 150, 700] : [250, 120, 250],
       actions: d.pregunta ? [{ action: "1", title: "Sí" }, { action: "0", title: "No" }] : [],
-      data: { lugar: d.lugar, pregunta: d.pregunta, yo: d.yo, calle: d.calle },
+      data: { lugar: d.lugar, pregunta: d.pregunta, yo: d.yo, calle: d.calle, panel: d.panel },
     });
     for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage(d.pregunta ? { pregunta: d.pregunta } : { aviso: d });
   })());
@@ -38,11 +38,11 @@ self.addEventListener("notificationclick", (e) => {
     e.waitUntil(fetch("/api/reporte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lugar: q.pregunta, v: +e.action, yo: q.yo, origen: "aviso" }) }).catch(() => {}));
     return;
   }
-  const url = `/?lugar=${encodeURIComponent(q.lugar || "")}${q.pregunta ? "&pregunta=1" : ""}${q.calle != null ? `&calle=${encodeURIComponent(q.calle)}` : ""}`;
+  const url = `/?lugar=${encodeURIComponent(q.lugar || "")}${q.pregunta ? "&pregunta=1" : ""}${q.calle != null ? `&calle=${encodeURIComponent(q.calle)}` : ""}${q.panel ? "&panel=1" : ""}`;
   e.waitUntil((async () => {
     if (q.pregunta) await caches.open("tocada").then((c) => c.put("/tocada", new Response(JSON.stringify({ k: q.pregunta, t: Date.now() })))).catch(() => {});
     for (const c of await self.clients.matchAll({ type: "window" })) {
-      c.postMessage({ abrir: q.lugar, pregunta: q.pregunta, calle: q.calle, tocada: true });
+      c.postMessage({ abrir: q.lugar, pregunta: q.pregunta, calle: q.calle, panel: q.panel, tocada: true });
       const v = await c.focus().catch(() => c);
       // el iPhone puede tener en memoria una pagina vieja o dormida: para la pregunta se carga de nuevo
       if (q.pregunta) await (v || c).navigate(url).catch(() => {});

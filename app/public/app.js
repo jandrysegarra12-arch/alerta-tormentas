@@ -1232,6 +1232,7 @@ if ("serviceWorker" in navigator) {
     if (e.data.aviso) { avisoDentro(e.data.aviso); actualizar(); }
     if (LUGARES[e.data.abrir]) elegir(e.data.abrir);
     if (e.data.calle != null) abrirCalle(e.data.calle);
+    if (e.data.panel && leer("panel")) $("btnPanel").click();
     if (e.data.tocada) entrar(true);
     if (e.data.pregunta) { hojaPregunta(e.data.pregunta); if (e.data.tocada) preguntaTocada(); }
   });
@@ -1259,10 +1260,11 @@ async function versionNueva() {
 addEventListener("pageshow", (e) => { if (e.persisted) { leerGente(); preguntaTocada(); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden) return parar(); actualizar(true); versionNueva(); entrar(false); preguntaTocada(); setTimeout(preguntaTocada, 1500); if (leer("ubicacion") && Date.now() - ubicar.t > 10 * MIN) ubicar(false); });
 const preguntan = new URLSearchParams(location.search).get("pregunta");
-const calleP = new URLSearchParams(location.search).get("calle");
+const calleP = new URLSearchParams(location.search).get("calle"), panelP = new URLSearchParams(location.search).get("panel");
 entrar(!!pedido);
 if (pedido || calleP != null) history.replaceState(null, "", "/");
 preguntaTocada();
 if (preguntan && LUGARES[pedido]) { hojaPregunta(pedido); }
+else if (panelP && leer("panel")) $("btnPanel").click();
 else if (calleP != null) { deEnlace = !pedido; abrirCalle(calleP).then(() => { if ($("velo").hidden && deEnlace) { deEnlace = false; cierre(); } }); }
 else if (!leer("lugares") && !leer("suscrito") && !(esIOS && !instalada)) hojaInicio(); else setTimeout(() => { pedirAvisos(false); pedirUbicacion(); }, 1500);
