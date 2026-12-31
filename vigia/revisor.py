@@ -162,7 +162,7 @@ def respaldo(ev):
         return True
     propio = {"Santa Rosa": "Santa Rosa", "Cuenca": "Cuenca", "Huaquillas": "Tumbes (Peru)"}.get(ev["ciudad"])
     a = ev["aeropuertos"].get(propio) if isinstance(ev["aeropuertos"], dict) else None
-    return bool(a) and a[0]["hace_min"] <= 70 and a[0]["observado"] in ("Sin lluvia", "Neblina", "Lluvia en los alrededores") and no >= len(rec) - no
+    return bool(a) and a[0]["hace_min"] <= 70 and a[0]["observado"] in ("Sin lluvia", "Neblina") and no >= len(rec) - no
 
 
 def confirmada(ev):

@@ -32,6 +32,8 @@ Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veí
 
 ## Aviso por reportes y aciertos
 - **Lluvia confirmada por personas:** si al menos cinco personas reportan lluvia fuerte en 40 minutos, desde tres redes distintas como mínimo y siendo mayoría, se avisa a quienes siguen esa ciudad aunque el satélite no detecte tormenta. Una vez cada 3 horas, nunca en horas de silencio ni a quien ya reportó, y no se acepta con cielo despejado.
+- **Reporte del dueño:** si el dueño reporta lluvia fuerte y el satélite ve una tormenta encima de esa ciudad, basta con ese reporte para avisar como si fuera una tormenta fuerte. Si esa tormenta ya se avisó como fuerte, no se repite.
+- **Lluvia en los alrededores:** cuando el aeropuerto la informa, no sube ni baja la probabilidad. En un año de datos, después llovió casi lo mismo que ya calculaba el satélite (19,5 % contra 17,6 %); con tiempo seco, solo 3 %.
 - **Aciertos:** cada observación (aeropuertos y personas) guarda si la app avisaba en ese momento. La app muestra cuántas veces avisaba cuando llovió y cuántas llovió cuando avisaba, contando una hora por ciudad. Los reportes voluntarios llegan sobre todo cuando llueve, así que no es una muestra perfecta.
 
 ## Revisión con IA

@@ -71,11 +71,20 @@ def partida(z):
 
 
 # ---------- correccion aprendida ----------
+def neutra(f):
+    """El aeropuerto informo lluvia o tormenta en los alrededores: ni confirma ni desmiente que llueva en la ciudad.
+
+    En un año de seis aeropuertos, una hora despues llovio el 19,5 % de las veces y el satelite solo ya calculaba 17,6 %; con
+    tormenta sin lluvia, 36,5 % contra 35 %. Contarla como tiempo seco (3 %) aumentaba el error, y sumarla no lo bajaba."""
+    return f["origen"] == "aeropuerto" and bool(f.get("cerca") or (f.get("z") and json.loads(f["z"]).get("cerca")))
+
+
 def confianza(filas):
     """Que tanto coincide cada persona con los demas (y con el aeropuerto) en la misma ciudad, con 20 minutos de diferencia como maximo."""
     por, conf = defaultdict(list), defaultdict(lambda: 0.8)
     for f in sorted(filas, key=lambda f: f["t"]):
-        por[f["lugar"]].append(f)
+        if not neutra(f):
+            por[f["lugar"]].append(f)
     pares = []
     for l in por.values():
         ts = [f["t"] for f in l]
@@ -168,6 +177,8 @@ def recientes(filas, lugar, ahora, conf):
             ult[f["quien"]] = f
     empuje, gente = 0.0, [f for f in ult.values() if f["origen"] != "aeropuerto"]
     for f in ult.values():
+        if neutra(f):  # reemplaza a la observacion anterior, sin sumar ni restar
+            continue
         # el pluviometro del INAMHI esta en la ciudad y mide cada cinco minutos: pesa mas que el aeropuerto, que observa cada hora
         w = 3.2 if f["quien"] == "inamhi" else 2.2 if f["origen"] == "aeropuerto" else 1.4 * conf[f["quien"]]
         empuje += (1 if f["v"] else -1) * w * np.exp(-(ahora - f["t"]) / 60 / 30)
@@ -184,6 +195,12 @@ def confirmada(filas, lugar, ahora, conf):
     fuerte = [f for f in si if f["v"] == 2]
     redes = {f.get("ip") for f in fuerte} - {None}
     return len(si) if len(fuerte) >= 5 and len(redes) >= 3 and len(fuerte) * 2 > len(ult) else 0
+
+
+def del_dueno(filas, lugar, ahora):
+    """Si lo ultimo que reporto el dueño en esa ciudad, en los ultimos 40 minutos, es lluvia fuerte. El servidor marca sus reportes."""
+    suyos = [f for f in filas if f.get("dueno") and f["lugar"] == lugar and 0 <= ahora - f["t"] <= 2400]
+    return bool(suyos) and max(suyos, key=lambda f: f["t"])["v"] == 2
 
 
 REGLA = 1798693200  # 31 de diciembre de 2026: desde ese dia rige la regla actual de avisos, y solo ella se mide

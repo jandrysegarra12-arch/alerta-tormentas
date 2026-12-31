@@ -290,6 +290,23 @@ def rematar(e, n, o, gente, ahora):
         e.update(titulo=f"Nube de tormenta sobre {n}", texto=f"Por ahora con poca probabilidad de lluvia. {e['texto']}")
 
 
+def confirmar(e, k, n, gente, filas, conf, ahora):
+    """Lluvia fuerte que se avisa por lo que dice la gente: cinco personas, o el dueño si hay una tormenta encima."""
+    n3 = ajuste.confirmada(filas, k, ahora.timestamp(), conf)
+    if n3 and e["nivel"] < 2 and e["tope"] < -5:
+        # cinco personas y el satelite no la detecta. Con cielo despejado no se acepta
+        e.update(confirma=n3, grado=3, titulo=f"Lluvia fuerte en {n}", texto=f"Confirmada por {n3} personas. El satélite todavía no detecta una tormenta.")
+    elif e["nivel"] >= 2 and e["tipo"] == "aqui" and e.get("eta") == 0 and ajuste.del_dueno(filas, k, ahora.timestamp()):
+        # con la tormenta encima basta el reporte del dueño: el 31 de diciembre de 2026 llovio fuerte en Santa Rosa con 8 % calculado
+        if not e.get("llueve"):
+            e.update(llueve=dict(de="gente", n=max(1, gente["si"]), fuerte=True), texto=f"Lluvia reportada en la ciudad. {e['texto']}")
+            if e.get("frase"):
+                e["frase"] = f"Ya llueve. {e['frase']}"
+        e["segura"] = True  # se avisa como una tormenta fuerte: una vez por tormenta, y tambien a quien pidio solo las fuertes
+        if e["grado"] < 3:  # si ya se anunciaba una tormenta fuerte, ese titulo dice mas
+            e["titulo"] = f"Llueve fuerte en {n}"
+
+
 def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
     lista = sat.lista_infrarrojo(ahora, 65)[-5:]
     if not lista:
@@ -333,7 +350,7 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
         inicio = (((previo or {}).get("avisos") or {}).get(k) or {}).get("desde")
         e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora, inicio and datetime.fromisoformat(inicio))
         # la observacion oficial de este momento cuenta desde ya, no en la siguiente revision
-        viva = [dict(lugar=k, origen="aeropuerto", quien="inamhi" if o.get("fuente") else "aeropuerto", t=datetime.fromisoformat(o["hora"]).timestamp(), v=int(o["lluvia"] > 0 and o["texto"] != "Tormenta eléctrica"))] if o else []
+        viva = [dict(lugar=k, origen="aeropuerto", quien="inamhi" if o.get("fuente") else "aeropuerto", t=datetime.fromisoformat(o["hora"]).timestamp(), v=int(o["lluvia"] > 0 and o["texto"] not in fuentes.CERCA), cerca=o["texto"] in fuentes.CERCA, z=None)] if o else []
         empujes[k], gentes[k] = ajuste.recientes([*filas, *viva], k, ahora.timestamp(), ap["conf"])
         e["z"], p60, _ = lluvia_ahora(k, la, lo, ahora, e["tope"], e["rayos15"], e["rayos30"], futuras, con_pronostico, ap["corre"][k], 0.0, nubes[k])
         e["h60"] = [int(round(100 * q)) for q in p60] if p60 else None
@@ -374,10 +391,7 @@ def analizar(ahora, con_pronostico=None, previo=None, filas=(), ia=None):
             e["grado"] = 3
             e["tipo"], e["titulo"], e["texto"] = mensaje(n, e, ahora, datetime.fromtimestamp(e["ini"], timezone.utc) if e.get("ini") else None)
         rematar(e, n, o, gente, ahora)
-        # cinco personas confirman lluvia fuerte y el satelite no la detecta: se dice y se avisa. Con cielo despejado no se acepta
-        n3 = ajuste.confirmada(filas, k, ahora.timestamp(), ap["conf"])
-        if n3 and e["nivel"] < 2 and e["tope"] < -5:
-            e.update(confirma=n3, grado=3, titulo=f"Lluvia fuerte en {n}", texto=f"Confirmada por {n3} personas. El satélite todavía no detecta una tormenta.")
+        confirmar(e, k, n, gente, filas, ap["conf"], ahora)
     ruta = {}
     for k, (n, la, lo) in EN_RUTA.items():
         c, f = (int(round(float(v))) for v in a_pixel(la, lo))
@@ -461,7 +475,7 @@ def importancia(e):
     Con 5 940 observaciones de ocho aeropuertos, una tormenta debil o moderada dejo lluvia en una de cada tres ocasiones;
     una fuerte, en seis de cada diez, y una extrema, en nueve. Por eso las dos primeras necesitan ademas la probabilidad."""
     pm = max(e["h60"]) if e.get("h60") else None
-    if e.get("confirma") or ((e.get("llueve") or {}).get("fuerte") and e["llueve"]["de"] != "gente"):
+    if e.get("confirma") or e.get("segura") or ((e.get("llueve") or {}).get("fuerte") and e["llueve"]["de"] != "gente"):
         return 2
     if e["nivel"] < 2:  # si la revision concluyo que no llueve, el titulo lo dice y no se avisa
         return int(pm is not None and pm >= SIN_TORMENTA and not e.get("titulo", "").startswith("Sin "))
@@ -670,7 +684,7 @@ def revisar():
     # lo que observan los aeropuertos y las estaciones se guarda junto con lo que veia el satelite: con eso la estimacion se corrige sola
     antes = lambda k: ((((previo or {}).get("lugares") or {}).get(k) or {}).get("z") or {}).get("av", 0)
     vistas = [dict(lugar=k, t=int(datetime.fromisoformat(a["hora"]).timestamp()), v=0 if a["texto"] == "Tormenta eléctrica" else (0, 1, 1, 2)[a["lluvia"]],
-                   quien="inamhi" if a.get("fuente") else "aeropuerto", z=dict(estado["lugares"][k]["z"], av=antes(k)))
+                   quien="inamhi" if a.get("fuente") else "aeropuerto", z=dict(estado["lugares"][k]["z"], av=antes(k), **({"cerca": 1} if a["texto"] in fuentes.CERCA else {})))
               for k, a in estado["aeropuertos"].items() if not a.get("de") and (ahora - datetime.fromisoformat(a["hora"])).total_seconds() < (1500 if a.get("fuente") else 960)]
     if vistas:
         try:

@@ -26,4 +26,9 @@ T=2_000_000_000; f=lambda q,v,m,o="app",k="machala":dict(t=T-m*60,lugar=k,quien=
 e,n=a.recientes([f("a",0,2),f("b",0,5),f("c",0,8),f("a",1,20),f("x",1,60),f("y",1,3,k="cuenca")],"machala",T,c); print("tres dicen que no: empuje %.2f"%e,n); assert n==dict(n=3,si=0,fuerte=0) and e<-1.8
 p0=a.proxima_hora([-65]*7,1,4,[.4]*7); p1=a.proxima_hora([-65]*7,1,4,[.4]*7,0,e); print([round(100*x) for x in p0],[round(100*x) for x in p1]); assert p1[0]<p0[0]/2 and p1[6]>p1[0]
 e,n=a.recientes([f("a",2,2),f("b",2,5),f("c",1,1)],"machala",T,c); assert n["fuerte"]==2 and e>2
+# lluvia en los alrededores del aeropuerto: no suma ni resta, y deja sin efecto a la observacion seca de antes
+X=lambda m,cerca=False,z=None: dict(t=T-m*60,lugar="machala",quien="aeropuerto",v=0,origen="aeropuerto",z=z,cerca=cerca); P=lambda *l: a.recientes(list(l),"machala",T,c)[0]
+assert P(X(5))<-1.5 and P(X(5,True))==0 and P(X(50),X(5,True))==0 and P(X(5,z='{"cerca":1}'))==0 and P(f("a",2,3),X(5,True))==P(f("a",2,3))>0
+N=lambda z: a.confianza([dict(X(12*i),z=z) for i in range(1,9)]+[f("yo",1,12*i) for i in range(1,9)])["yo"]
+assert N(None)<.05 and N('{"cerca":1}')==.8        # reportar lluvia mientras el aeropuerto la ve al lado no quita confianza
 print("ok")

@@ -58,6 +58,7 @@ def inamhi(ahora, lugares):
 
 # ---------- observacion real de los aeropuertos ----------
 AEROPUERTOS = {"SERO": "santa-rosa", "SECU": "cuenca"}
+CERCA = ("Lluvia en los alrededores", "Tormenta eléctrica")  # no llueve en la pista, pero si al lado: no es lo mismo que tiempo seco
 
 
 def _tiempo(cod):

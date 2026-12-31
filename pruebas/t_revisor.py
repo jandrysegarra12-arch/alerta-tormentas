@@ -15,4 +15,7 @@ L={'machala':dict(b,nombre='Machala',lat=-3.26,lon=-79.96,rayos30=0,rayo_km=None
 f=[dict(lugar='machala',quien=q,t=int(A.timestamp())-60,v=0,origen='app',z=None) for q in 'ab']
 R.consultar=lambda *a:{}; R.fuentes.estaciones=lambda a:{}
 for api in (lambda *a:dict(error='cuota'),lambda *a:dict(respuesta=dict(decision='borrar todo')),lambda *a:1/0): assert R.revisar_reportes(api,L,f,{'machala':g},defaultdict(lambda:.8),A,{}, {})=={}
+# una persona dice que no llueve: el aeropuerto seco la respalda, la lluvia en los alrededores no
+E=lambda o: R.respaldo(dict(ciudad='Santa Rosa',reportes=[dict(hace_min=5,dice='no llueve',fiabilidad=.8)],aeropuertos={'Santa Rosa':[dict(hace_min=20,observado=o)]}))
+assert E('Sin lluvia') and not E('Lluvia en los alrededores')
 print('revisor ok')

@@ -801,7 +801,9 @@ async function rutas(req, env, ctx) {
     }
     if (r.endsWith("/reportes")) {
       const q = await env.REPORTES.prepare("SELECT t, lugar, quien, v, origen, z, ip FROM reportes WHERE t > ? ORDER BY t DESC LIMIT 6000").bind(Math.floor(Date.now() / 1000) - 200 * 86400).all();
-      return json(q.results);
+      // los reportes del dueño van marcados: el suyo basta para avisar lluvia fuerte si hay una tormenta encima
+      const suyos = new Set((await equiposDueno(env)).map(persona));
+      return json(q.results.map((x) => (suyos.has(x.quien) ? { ...x, dueno: 1 } : x)));
     }
     if (r.endsWith("/verdad")) { // lo anunciado y lo observado, para que la app se ajuste sola
       const q = await env.REPORTES.prepare("SELECT m.dia, m.parte, m.lugar, m.fuente, m.p, o.moja, o.n, c.d FROM marcador m JOIN observado o USING (dia, parte, lugar) LEFT JOIN conjunto c USING (dia, parte, lugar) WHERE m.fuente = 'base' AND m.dia < ? ORDER BY m.dia DESC LIMIT 4000").bind(fechaEC(Date.now() / 1000 - 86400)).all();
