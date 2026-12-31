@@ -1,11 +1,11 @@
-// la app en un navegador de verdad: la tarjeta principal en diez situaciones y cuatro tamaños de pantalla (320, 360, 393 y 1280)
+// la app en un navegador de verdad: la tarjeta principal en once situaciones y cuatro tamaños de pantalla (320, 360, 393 y 1280)
 // Para guardar capturas: node pruebas/t_pantallas.mjs carpeta
-import fs from "fs"; import { servir } from "./servidor.mjs"; import { navegador } from "./navegador.mjs";
+import fs from "fs"; import { AHORA, servir } from "./servidor.mjs"; import { navegador } from "./navegador.mjs";
 const ms = (t) => new Promise((r) => setTimeout(r, t)), S = process.argv[2], b = await navegador(); let mal = 0;
 if (S) fs.mkdirSync(S, { recursive: true });
 const { url: U, cerrar } = await servir();
 const ok = (n, c, x) => { mal += !c; console.log(c ? "BIEN" : "MAL ", n, c ? "" : JSON.stringify(x)?.slice(0, 500)); };
-const D = JSON.parse(fs.readFileSync("pruebas/datos/estado.json", "utf8")), ya = Date.now(), iso = (m) => new Date(ya - m * 6e4).toISOString();
+const D = JSON.parse(fs.readFileSync("pruebas/datos/estado.json", "utf8")), ya = AHORA, iso = (m) => new Date(ya - m * 6e4).toISOString();
 const base = (x) => ({ ...D.lugares.machala, tipo: "nada", nivel: 0, avisa: 0, grado: 0, eta: null, activa: null, clase: null, dura: null, dura_min: false, brote: false, rayos15: 0, rayos30: 0, rayo_km: null, dist: null, llueve: null, resto: false, revision: null, h60: [5, 5, 5, 5, 5, 5, 5], mm60: [0, 0, 0, 0, 0, 0, 0], mmh: 0, frase60: "Lluvia poco probable en la próxima hora.", titulo: "Sin tormenta en Ponce Enríquez", texto: "Sin actividad en 120 km.", ...x });
 const N = "Ponce Enríquez", A = (h) => { const t = new Date(Math.round((ya + h * 6e4) / 6e5) * 6e5 - 18e6); return t.toISOString().slice(11, 16); };
 const C = {
@@ -18,6 +18,7 @@ const C = {
   nube: [base({ tipo: "aqui", nivel: 3, avisa: 0, grado: 1, eta: 0, dura: 25, h60: [21, 20, 20, 18, 17, 17, 16], titulo: `Nube de tormenta sobre ${N}`, texto: "Por ahora con poca probabilidad de lluvia. Desde las 19:10 hasta las 20:10 aproximadamente." }), {}, (r) => r.t === "Nube de tormenta sobre la ciudad" && /1 de 4/.test(r.g)],
   medida: [base({ avisa: 2, llueve: { de: "INAMHI", hora: iso(9), fuerte: true }, h60: [82, 69, 56, 46, 38, 32, 27], mm60: [16.8, 16.8, 8.4, 8.4, 2, 1, 0], mmh: 16.8, titulo: `Llueve fuerte en ${N}`, texto: "Lluvia según la estación del INAMHI, 19:20. Sin tormenta sobre la ciudad." }), { "ponce-enriquez": { hora: iso(9), texto: "Lluvia fuerte", lluvia: 3, mm: 16.8, fuente: "INAMHI" } }, (r) => r.t === "Llueve fuerte" && /Cae ahora\s*17 mm\s*por hora/.test(r.c) && r.r && !/Estación del INAMHI/.test(r.x)],
   vecina: [base(), { "ponce-enriquez": { hora: iso(9), texto: "Lluvia moderada", lluvia: 2, mm: 4, fuente: "INAMHI", de: "portovelo", km: 8 } }, (r) => !/Cae ahora/.test(r.c) && /Estación de Portovelo, a 8 km/.test(r.x)],
+  seca: [base({ avisa: 2, llueve: { de: "INAMHI", hora: iso(9), fuerte: true }, h60: [82, 69, 56, 46, 38, 32, 27], mm60: [16.8, 16.8, 8.4, 8.4, 2, 1, 0], mmh: 16.8, titulo: `Llueve fuerte en ${N}`, texto: "Lluvia según la estación del INAMHI, 19:20. Sin tormenta sobre la ciudad." }), { "ponce-enriquez": { hora: iso(9), texto: "Lluvia fuerte", lluvia: 3, mm: 16.8, fuente: "INAMHI" } }, (r) => /Próxima lluvia\s*Ninguna\s*en 7 días/.test(r.c)],
   ia: [base({ titulo: `Sin lluvia en ${N}`, texto: "Hay nube de tormenta, pero 3 personas reportan que no llueve.", h60: null, revision: { hora: iso(5), texto: "La nube pasa alta." } }), {}, (r) => r.t === "Sin lluvia" && r.n === 1],
 };
 await Promise.all([[320, 568], [360, 740], [393, 852], [1280, 800]].map(async ([w, h]) => {
@@ -26,10 +27,10 @@ await Promise.all([[320, 568], [360, 740], [393, 852], [1280, 800]].map(async ([
   await g.goto(U); await g.waitForFunction(() => typeof estado !== "undefined" && estado && !document.getElementById("entrada"), { timeout: 30000 }); await g.evaluate(() => document.getElementById("panel").classList.add("abierto")); await ms(700);
   const mal0 = [], fotos = { 360: ["calma", "encima"], 320: ["camino", "medida", "encima"], 393: ["nube"], 1280: ["camino"] }[w] || [];
   for (const [n, [l, aer, f]] of Object.entries(C)) {
-    const r = await g.evaluate((l, aer) => { estado = { ...estado, hora: new Date(Date.now() - 60000).toISOString(), lugares: { ...estado.lugares, "ponce-enriquez": { ...l } }, aeropuertos: aer }; cielo.ultimo = Date.now() - 6e5; pintarPanel(); const q = (i) => document.getElementById(i), R = (x) => x.getBoundingClientRect(), a = R(q("cielo")), t = R(q("ciudad")), d = R(q("grados"));
+    const r = await g.evaluate((l, aer, seca) => { const pr = estado.pronostico["ponce-enriquez"]; pr.todas ||= pr.ventanas; pr.ventanas = seca ? [] : pr.todas; estado = { ...estado, hora: new Date(Date.now() - 60000).toISOString(), lugares: { ...estado.lugares, "ponce-enriquez": { ...l } }, aeropuertos: aer }; cielo.ultimo = Date.now() - 6e5; pintarPanel(); const q = (i) => document.getElementById(i), R = (x) => x.getBoundingClientRect(), a = R(q("cielo")), t = R(q("ciudad")), d = R(q("grados"));
       const tx = document.createRange(); tx.selectNodeContents(q("cielo")); const cx = tx.getBoundingClientRect();
       return { t: q("titular").textContent, d: q("detalle").textContent, c: q("claves").innerText, n: q("claves").children.length, g: q("grado").hidden ? "" : q("grado").innerText, x: q("datos").textContent, r: q("alerta").className === "activa", todo: q("panel").innerText,
-        sale: document.documentElement.scrollWidth > innerWidth + 1, corta: [...q("claves").querySelectorAll("div,dd,dt")].some((x) => x.scrollWidth > x.clientWidth + 1), choca: cx.right > d.left && cx.top < d.bottom && cx.bottom > d.top, nivel: [...q("grado").querySelectorAll("li")].some((x) => x.scrollWidth > x.clientWidth + 1), dias: [...document.querySelectorAll(".dia")].some((x) => x.scrollWidth > x.clientWidth + 1) }; }, l, aer);
+        sale: document.documentElement.scrollWidth > innerWidth + 1, corta: [...q("claves").querySelectorAll("div,dd,dt")].some((x) => x.scrollWidth > x.clientWidth + 1), choca: cx.right > d.left && cx.top < d.bottom && cx.bottom > d.top, nivel: [...q("grado").querySelectorAll("li")].some((x) => x.scrollWidth > x.clientWidth + 1), dias: [...document.querySelectorAll(".dia")].some((x) => x.scrollWidth > x.clientWidth + 1) }; }, l, aer, n === "seca");
     const malo = [!f(r) && "contenido", r.sale && "se sale", r.corta && "cifra cortada", r.choca && "cabecera encimada", r.nivel && "nivel cortado", /undefined|NaN|null|Invalid/.test(r.todo) && "dato vacio"].filter(Boolean); if (malo.length) mal0.push([n, malo, r.t, r.d, r.c, r.g.slice(0, 60), r.x]);
     if (S && fotos.includes(n)) { await ms(250); await g.screenshot({ path: `${S}/${w}_${n}.png` }); }
   }

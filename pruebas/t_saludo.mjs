@@ -16,6 +16,6 @@ await corre("2027-01-01T04:53:00Z");ok("23:53: nada",!van.length,van);
 await corre("2027-01-01T05:00:00Z","0 5 1 1 *");ok("00:00: a los 10 sin silencio, una vez cada uno",van.length===10&&new Set(van.map(x=>x.u)).size===10&&van.every(x=>x.ttl==="10800"),van);cl("  ",JSON.stringify(van[0].d));
 ok("se cuenta aparte",cuenta.some(a=>a[1]==="aviso:saludo")&&!cuenta.some(a=>a[1]==="aviso:calle"),cuenta);
 await corre("2027-01-01T05:03:00Z");ok("00:03: no repite",!van.length,van);
-await corre("2027-01-01T14:03:00Z");ok("9:03: a los 2 con silencio",van.map(x=>x.u).join()==="p10,p11",van);
+await corre("2027-01-01T14:03:00Z");ok("9:03: a los 2 con silencio",van.map(x=>x.u).sort().join()==="p10,p11",van);
 await corre("2027-01-01T14:03:00Z");ok("no repite",!van.length,van);
 await corre("2028-01-01T05:00:00Z","0 5 1 1 *");ok("el año siguiente: nada",!van.length,van);

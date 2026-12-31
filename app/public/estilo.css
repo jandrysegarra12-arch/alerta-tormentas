@@ -33,7 +33,7 @@ dd { margin: 0; }
 
 #zonaMapa { position: fixed; inset: 0 0 calc(46dvh - 14px); background: #0f2c52; }
 #mapa { position: absolute; inset: 0; }
-.sinMapa #mapa { display: grid; place-items: center; padding: 72px 32px 24px; text-align: center; color: var(--suave); }
+.sinMapa #mapa { font: inherit; display: grid; place-items: center; padding: 72px 32px 24px; text-align: center; color: var(--suave); }
 .sinMapa :is(#sobreMapa, #control, #leyenda, #btnCalles) { display: none; }
 .maplibregl-ctrl-bottom-right { bottom: 138px !important; }
 .maplibregl-ctrl-attrib { font: 11px Barlow, sans-serif; color: #111; }
@@ -319,7 +319,7 @@ h2#titular { font-size: 1.75rem; line-height: 1.1; letter-spacing: -.01em; }
 #claves dt { font-size: .82rem; line-height: 1.2; }
 #claves dd { font-size: 1.32rem; line-height: 1.25; letter-spacing: -.01em; }
 #claves small { display: block; font-size: .78rem; font-weight: 400; line-height: 1.2; letter-spacing: 0; color: var(--suave); }
-@media (max-width: 340px) { #claves { gap: 6px; } #claves div { padding: 9px 7px 8px; } #claves small { font-size: .72rem; } .nivel ol { gap: 3px; font-size: .74rem; } }
+@media (max-width: 340px) { #claves { gap: 6px; } #claves div { padding: 9px 7px 8px; } #claves dd { font-size: 1.14rem; } #claves small { font-size: .72rem; } .nivel ol { gap: 3px; font-size: .74rem; } }
 .mas summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; color: var(--suave); font-weight: 600; cursor: pointer; list-style: none; }
 .mas summary::-webkit-details-marker { display: none; }
 .mas summary::after { content: ""; width: 8px; height: 8px; margin-right: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
