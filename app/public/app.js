@@ -31,7 +31,11 @@ const CERCA = 8.2; // unos 110 km a lo ancho en un celular
 const esquinas = ([o, s, e, n]) => [[o, n], [e, n], [e, s], [o, s]];
 const VACIO = { type: "FeatureCollection", features: [] };
 const limites = fetch("/base.json").then((r) => r.json());
-const mapa = new maplibregl.Map({
+// sin graficos 3D (telefonos muy viejos o con WebGL apagado) la app abre igual, sin mapa: `nada` acepta cualquier orden y no hace nada
+const nada = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : nada), apply: () => nada, set: () => true });
+let hayMapa = true;
+const crearMapa = (o) => { try { return new maplibregl.Map(o); } catch (e) { console.error("sin mapa", e); hayMapa = false; return nada; } };
+const mapa = crearMapa({
   container: "mapa", center: [LUGARES[lugar][2], LUGARES[lugar][1]], zoom: CERCA, minZoom: 4.6, maxZoom: 16, maxPitch: 0,
   pixelRatio: Math.min(devicePixelRatio || 1, 2), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 0,
   style: {
@@ -58,6 +62,7 @@ const mapa = new maplibregl.Map({
   },
 });
 mapa.touchZoomRotate.disableRotation(); mapa.touchPitch.disable();
+if (!hayMapa) { document.documentElement.classList.add("sinMapa"); $("mapa").innerHTML = "<p>Este equipo no puede mostrar el mapa de nubes. El pronóstico y los avisos funcionan igual.</p>"; }
 let listo = false, marcas = [];
 
 /* ---------- tiempo ---------- */
@@ -208,6 +213,7 @@ function separar(l, alto) {
 const A_LA_IZQUIERDA = ["huaquillas", "arenillas", "machala", "pinas"];
 function pintarMarcas() {
   marcas.forEach((m) => m.remove()); marcas = [];
+  if (!hayMapa) return;
   const cerca = mapa.getZoom() >= 7.6;
   for (const [n, la, lo] of REFERENCIA) if (n !== "Cuenca" || !(cerca || mias.includes("cuenca") || lugar === "cuenca")) marca(`<div class="ciudadM">${n}</div>`, la, lo, "left", [-4, 0]);
   const juntas = cerca ? {} : separar([...new Set([...mias, lugar])].map((k) => ({ k, y: mapa.project([LUGARES[k][2], LUGARES[k][1]]).y, izq: A_LA_IZQUIERDA.includes(k) })), 19);

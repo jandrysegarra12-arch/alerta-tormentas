@@ -1,0 +1,6 @@
+# mismos bytes en Windows, Linux y Mac: asi lo publicado se puede comparar con el codigo
+* text=auto eol=lf
+*.bat text eol=crlf
+app/public/maplibre/** -text
+app/public/mp4/** -text
+app/public/fuentes/** -text
