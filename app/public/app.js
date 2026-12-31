@@ -327,11 +327,33 @@ function proximaLluvia(p) {
   return `${dia}${tramo(x)}`.replace(/^./, (c) => c.toUpperCase());
 }
 
-// nivel de la tormenta sobre la ciudad, con los colores de la nube en el mapa
-const GRADOS = ["Sin actividad", "Débil", "Moderado", "Fuerte", "Extremo"];
+// nivel de la tormenta sobre la ciudad, con los colores de la nube en el mapa, y que puede dejar. VECES es lo que se midio: cuantas veces
+// llovio con cada nivel en 5 940 observaciones de ocho aeropuertos, entre diciembre de 2025 y diciembre de 2026
+const GRADOS = ["Sin tormenta", "Débil", "Moderada", "Fuerte", "Extrema"];
+const SIGNIFICA = ["", "Nube que empieza o se deshace. Puede dejar lluvia débil.", "Tormenta formada. Puede dejar lluvia fuerte y algunos rayos.",
+  "Nube muy alta o con muchos rayos. A menudo deja lluvia fuerte.", "La más intensa. Casi siempre llueve, por lo general fuerte y con rayos."];
+const VECES = ["", "1 de cada 3 veces", "1 de cada 3 veces", "6 de cada 10 veces", "9 de cada 10 veces"];
 function pintarGrado(g) {
-  $("grado").hidden = g == null;
-  if (g != null) $("grado").innerHTML = `<i aria-hidden="true">${[1, 2, 3, 4].map((n) => `<b${n <= g ? ` style="background:var(--n${n})"` : ""}></b>`).join("")}</i><span>${g ? "Nivel " + GRADOS[g].toLowerCase() : GRADOS[0]}</span>`;
+  $("grado").hidden = !g;
+  if (g) $("grado").innerHTML = `<p>Nivel de tormenta: <b>${GRADOS[g].toLowerCase()}</b>, ${g} de 4</p><ol aria-hidden="true">${[1, 2, 3, 4].map((n) => `<li${n === g ? ' class="ya"' : ""}><i${n <= g ? ` style="background:var(--n${n})"` : ""}></i>${GRADOS[n]}</li>`).join("")}</ol><p class="suave">${SIGNIFICA[g]}</p>`;
+}
+// probabilidad de cinco en cinco: mas detalle seria aparentar una precision que no existe
+const de5 = (p) => Math.round(p / 5) * 5;
+const de10 = (t) => Math.round(t / (10 * MIN)) * 10 * MIN; // las horas estimadas van de diez en diez minutos, igual que en los avisos
+// las cifras que responden lo principal: cuando llega o termina, si va a llover y donde estan los rayos
+function clavesDe(e, p) {
+  const base = Date.parse(estado.hora), l = [], mx = e.h60 ? de5(Math.max(...e.h60)) : null, o = estado.aeropuertos?.[lugar];
+  if (e.tipo === "viene" || (e.tipo === "aqui" && e.activa)) { const t = base + (e.tipo === "viene" ? e.eta : e.activa) * MIN; l.push(["Llega en", minutos(Math.max(5, Math.round((t - Date.now()) / MIN / 5) * 5)), `a las ${hhmm(de10(t))}`]); }
+  else if (e.tipo === "aqui" && e.eta === 0) { const sin = e.brote || !e.dura; l.push(["Termina", sin ? "Sin definir" : hhmm(de10(base + (e.dura_min ? 120 : Math.max(e.dura, 20)) * MIN)), sin ? "todavía crece" : e.dura_min ? "o más tarde" : "aproximado"]); }
+  if (o?.mm > 0 && !o.de && Date.now() - Date.parse(o.hora) < 40 * MIN) l.push(["Cae ahora", `${o.mm < 10 ? o.mm.toLocaleString("es-EC") : Math.round(o.mm)} mm`, `por hora, ${hhmm(o.hora)}`]);
+  if (mx != null) l.push(["Lluvia", `${mx} %`, "próxima hora"]);
+  if (e.tipo !== "nada" && e.rayos30) l.push(["Rayo", `${Math.max(1, Math.round(e.rayo_km))} km`, "más cercano"]);
+  else if (e.tipo === "nada" && p?.ventanas) {
+    const ya = horaPron(p), x = p.ventanas.find((q) => q.fin > ya), en = x && x.ini <= ya, fin = x && (x.fin % 24 ? dosCifras(x.fin) : "24:00");
+    l.push(!x ? ["Próxima lluvia", "Ninguna", "en 7 días"] : en && mx >= 40 ? ["Fin previsto", fin, "según los modelos"] : en ? ["Próxima lluvia", "Hoy", `hasta las ${fin}`]
+      : ["Próxima lluvia", dosCifras(x.ini), x.ini < 24 ? "hoy" : x.ini < 48 ? "mañana" : new Date(p.dias[Math.floor(x.ini / 24)].fecha + "T12:00").toLocaleDateString("es-EC", { weekday: "long" })]);
+  }
+  return l.slice(0, 3);
 }
 
 // los mismos datos sirven para el panel y para el informe en video
@@ -361,7 +383,7 @@ function resumen(k) {
   if (alerta && mov) f.push(["Movimiento", mov]);
   if (alerta && e.tend != null) f.push(["Tendencia", e.tend > 0 ? "En aumento" : e.tend < 0 ? "Debilitándose" : "Estable"]);
   const a = estado.aeropuertos?.[k];
-  if (a && Date.now() - Date.parse(a.hora) < 90 * MIN) f.push([`Aeropuerto, ${hhmm(a.hora)}`, a.texto]);
+  if (a && Date.now() - Date.parse(a.hora) < 90 * MIN) f.push([`${a.de ? `Estación de ${LUGARES[a.de][0]}, a ${a.km} km` : a.fuente ? "Estación del INAMHI" : "Aeropuerto"}, ${hhmm(a.hora)}`, a.texto]);
   return { titulo: e.titulo, texto: e.texto, alerta, grado: e.grado, ext, filas: f };
 }
 
@@ -389,7 +411,7 @@ function pintarHora() {
   if (!h) return;
   const base = Date.parse(estado.hora);
   $("frHora").textContent = e.frase60;
-  $("barHora").innerHTML = h.map((p, i) => { const m = e.mm60[i]; return `<span class="${m >= 8 ? "f" : m >= 2.5 ? "m" : ""}"><div><i style="height:${p}%"></i></div><b>${p}%</b>${i ? hhmm(base + i * 10 * MIN) : "Ahora"}</span>`; }).join("");
+  $("barHora").innerHTML = h.map(de5).map((p, i) => { const m = e.mm60[i]; return `<span class="${m >= 8 ? "f" : m >= 2.5 ? "m" : ""}"><div><i style="height:${p}%"></i></div><b>${p}%</b>${i ? hhmm(base + i * 10 * MIN) : "Ahora"}</span>`; }).join("");
 }
 
 /* ---------- reportes de lluvia ---------- */
@@ -418,6 +440,23 @@ $("respuestas").onclick = async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   for (const x of $("respuestas").children) x.disabled = true;
   try { await reportar(lugar, +b.dataset.v); } catch (x) { pintarGente(); $("txGente").textContent = "No se registró: " + x.message; }
+};
+// ¿Llovio hoy?: de noche, en las ciudades sin aeropuerto ni estacion que lo observe. Una respuesta por dia, sin notificacion
+const CON_ESTACION = ["santa-rosa", "cuenca", "huaquillas", "portovelo"];
+function pintarLlovio() {
+  const l = new Date(Date.now() - 5 * 3600000), clave = `${l.toISOString().slice(0, 10)}|${lugar}`;
+  $("secLlovio").hidden = l.getUTCHours() < 18 || CON_ESTACION.includes(lugar) || !mias.includes(lugar) || (leer("llovio") || "").split(",").includes(clave);
+  $("prLlovio").textContent = `¿Llovió hoy en ${LUGARES[lugar][0]}?`;
+}
+$("llovio").onclick = async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const l = [...$("llovio").children], k = lugar, dia = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10); l.forEach((x) => (x.disabled = true)); b.setAttribute("aria-pressed", "true");
+  try {
+    await mandar("/api/llovio", { lugar: k, v: +b.dataset.v, yo: yo() });
+    $("txLlovio").textContent = "Gracias. Queda anotado para comprobar el pronóstico de hoy.";
+    guardar("llovio", [...(leer("llovio") || "").split(",").filter((x) => x.startsWith(dia)), `${dia}|${k}`].join(","));
+    setTimeout(() => { $("secLlovio").hidden = true; l.forEach((x) => { x.disabled = false; x.removeAttribute("aria-pressed"); }); $("txLlovio").textContent = "Un toque al día. Sirve para comprobar si el pronóstico acertó."; pintarLlovio(); }, 2500);
+  } catch (x) { $("txLlovio").textContent = "No se registró: " + x.message; l.forEach((y) => { y.disabled = false; y.removeAttribute("aria-pressed"); }); }
 };
 const leerGente = () => Promise.all([fetch("/api/gente").then((r) => r.json()), fetch(`/api/mio?yo=${yo()}`).then((r) => r.json())]).then(([g, m]) => {
   const { _: p, ...l } = m;
@@ -753,24 +792,31 @@ function pintarCiudades() {
 }
 
 function pintarPanel() {
-  pintarGente();
+  pintarGente(); pintarLlovio();
   $("ciudad").textContent = LUGARES[lugar][0];
   const e = estado?.lugares?.[lugar];
   if (!e) { $("titular").textContent = "Sin datos todavía"; $("detalle").textContent = "La primera lectura llega en unos minutos.";
-    for (const x of ["datos", "medidas", "cielo", "grados"]) $(x).innerHTML = "";
+    for (const x of ["datos", "medidas", "cielo", "grados", "claves"]) $(x).innerHTML = "";
+    pintarGrado(0);
     $("revision").hidden = true;
     for (const x of ["secHora", "secViaje", "secRayos", "secModelos", "secHoras", "secDias", "masDatos", "secAciertos"]) $(x).hidden = true;
     $("alerta").className = ""; return; }
   const viejo = Date.now() - cielo.ultimo > 60 * MIN && cielo.ultimo, rv = e.revision;
   $("revision").hidden = viejo || !rv;
   if (rv) $("revision").innerHTML = `<b>Revisión con IA, ${hhmm(rv.hora)}</b>${esc(rv.texto)}`;
-  if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = ""; $("alerta").className = ""; pintarGrado(null); }
+  if (viejo) { $("titular").textContent = "Datos atrasados"; $("detalle").textContent = `Última imagen recibida: ${hhmm(cielo.ultimo)}.`; $("datos").innerHTML = $("claves").innerHTML = ""; $("alerta").className = ""; pintarGrado(0); }
   else {
     const r = resumen(lugar);
-    $("alerta").className = r.alerta ? "activa" : ""; pintarGrado(r.grado);
+    $("alerta").className = r.alerta || e.llueve?.fuerte ? "activa" : ""; pintarGrado(r.grado);
     const n = LUGARES[lugar][0];
-    $("titular").textContent = r.titulo.endsWith(" " + n) ? r.titulo.slice(0, -n.length - 1).replace(/ (en|a|de)$/, "") : r.titulo;
-    $("detalle").textContent = r.texto;
+    $("titular").textContent = r.titulo.endsWith(" " + n) ? r.titulo.slice(0, -n.length - 1).replace(/ (en|a|de)$/, "").replace(/ sobre$/, " sobre la ciudad") : r.titulo;
+    $("detalle").textContent = r.texto.replace(/ ?Rayo más cercano: (a )?\d+ km\./, "");
+    const cl = clavesDe(e, estado.pronostico?.[lugar]);
+    $("claves").innerHTML = cl.map(([a, b, c]) => `<div><dt>${a}</dt><dd>${b}<small>${c}</small></dd></div>`).join("");
+    // lo que ya dicen las cifras no se repite en los detalles
+    const dicho = { "Llega en": /^(Llegada estimada|Tiempo de llegada|Llegada de la tormenta)$/, Termina: /^Fin estimado$/, "Cae ahora": /^Estación del INAMHI/, Rayo: aqui ? null : /^Rayo más cercano$/, "Próxima lluvia": /^Próxima lluvia$|^Lluvia prevista$/, "Fin previsto": /^Lluvia prevista$/ };
+    r.filas = r.filas.filter(([q]) => !cl.some(([k]) => dicho[k]?.test(q)));
+    if (r.grado) r.filas.push(["Con este nivel llueve", VECES[r.grado]]);
     r.filas.push(["Lectura", hhmm(estado.hora)]);
     // con la ubicacion activa tambien se dice a que distancia de la persona cayo
     const y = rayoDeMi(), i = r.filas.findIndex(([a]) => a === "Rayo más cercano");
@@ -784,9 +830,9 @@ function pintarPanel() {
   $("secModelos").hidden = $("secHoras").hidden = $("secDias").hidden = $("medidas").hidden = !hay;
   if (!hay) { $("cielo").textContent = "Pronóstico no disponible por ahora"; $("grados").textContent = ""; return; }
   const ya = horaPron(p);
-  $("grados").innerHTML = `${Math.round(p.temp)}<sup>°C</sup>`;
-  $("cielo").textContent = `${e.tipo === "aqui" && e.eta === 0 && !viejo && e.clase !== "exterior" ? "Tormenta" : NOMBRE[cual(p.horas[ya], p.prob[ya], p.nubes[ya], ya % 24)]} · Máx. ${p.dias[0].tmax}° Mín. ${p.dias[0].tmin}°`;
-  $("medidas").innerHTML = [["Sensación", `${Math.round(p.sens)} °C`], ["Humedad", `${p.hum} %`], ["Viento", `${Math.round(p.viento)} km/h`], ["Lluvia hoy", `${p.dias[0].prob} %`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
+  $("grados").innerHTML = [["Temperatura", p.temp], ["Sensación", p.sens]].map(([a, b]) => `<div><dt>${a}</dt><dd>${Math.round(b)}<sup>°C</sup></dd></div>`).join("");
+  $("cielo").textContent = `${e.tipo === "aqui" && e.eta === 0 && !viejo && e.clase !== "exterior" ? "Tormenta" : NOMBRE[cual(p.horas[ya], p.prob[ya], p.nubes[ya], ya % 24)]}. Máx.\u00a0${p.dias[0].tmax}°, mín.\u00a0${p.dias[0].tmin}°`;
+  $("medidas").innerHTML = [...(ya < 20 && p.dias[0].prob != null ? [["Lluvia día", `${p.dias[0].prob} %`]] : []), ...(p.dias[0].noche != null ? [["Lluvia noche", `${p.dias[0].noche} %`]] : []), ["Humedad", `${p.hum} %`], ["Viento", `${Math.round(p.viento)} km/h`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
   const l = proximaLluvia(p), v = p.ventanas.find((q) => q.fin > ya), finV = v && p.ventanas.reduce((a, q) => (q.ini === a ? q.fin : a), v.fin), falta = v ? p.horas.slice(Math.max(ya, v.ini), v.ini <= ya ? finV : v.fin).reduce((a, b) => a + b, 0) : 0;
   $("fraseHoy").textContent = l ? `Lluvia prevista: ${l.charAt(0).toLowerCase() + l.slice(1)}, ${falta < 1 ? "menos de 1" : Math.round(falta)} mm` : "Sin lluvia prevista";
   const mx = Math.max(3, ...p.horas.slice(ya, ya + 24));
@@ -800,17 +846,18 @@ function pintarPanel() {
   $("secModelos").hidden = !mo.length;
   $("titModelos").textContent = `Hoy según ${mo.length} modelos`;
   $("modelos").innerHTML = mo.map(([n, v]) => `<div><span>${n}</span><i><b style="width:${(v / mm) * 100}%"></b></i><span>${v < 10 ? v.toLocaleString("es-EC") : Math.round(v)} mm</span></div>`).join("");
-  $("dias").innerHTML = p.dias.map((d, i) => {
+  const pc = (v) => `<span class="ll">${v == null ? "–" : `${v} %`}</span>`;
+  $("dias").innerHTML = `<div class="dia cab" aria-hidden="true"><i></i><i></i><span>Día</span><span>Noche</span></div>` + p.dias.map((d, i) => {
     const w = p.ventanas.filter((x) => x.ini >= i * 24 && x.ini < i * 24 + 24 && x.fin > ya), nu = p.nubes.slice(i * 24 + 7, i * 24 + 18).reduce((a, b) => a + b, 0) / 11;
     const q = d.med >= 15 ? "tormenta" : d.med >= 2 ? "lluvia" : d.med >= 0.5 ? "llovizna" : nu >= 70 ? "nube" : nu >= 25 ? "solnube" : "sol";
     const n = i === 0 ? "Hoy" : i === 1 ? "Mañana" : new Date(d.fecha + "T12:00").toLocaleDateString("es-EC", { weekday: "long" }).replace(/^./, (x) => x.toUpperCase());
-    return `<div class="dia"><b>${n}</b>${icono(q)}<div><span class="ll">${d.med < 0.5 ? "Sin lluvia" : `${d.med < 10 ? d.med.toLocaleString("es-EC") : Math.round(d.med)} mm`} · ${d.prob}%</span><small>${d.med >= 0.5 && w.length ? w.map(tramo).join(", ") + "<br>" : ""}${d.si} de ${d.de} modelos</small></div><div class="te"><span>${d.tmin}°</span>${d.tmax}°</div></div>`;
+    return `<div class="dia"><b>${n}</b>${icono(q)}${pc(i || ya < 20 ? d.prob : null)}${pc(d.noche)}<div class="te"><span>${d.tmin}°</span>${d.tmax}°</div><small>${d.med < 0.5 ? "Menos de 1 mm" : `${d.med < 10 ? d.med.toLocaleString("es-EC") : Math.round(d.med)} mm${w.length ? `, más probable de ${w.map(tramo).join(" y de ")}` : ""}`}</small></div>`;
   }).join("");
 }
 
 function elegir(k) {
   if (enCalles) verCalles(false);
-  lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.tipo ?? null;
+  lugar = k; guardar("lugar", k); tipoAntes = estado?.lugares?.[k]?.avisa ?? null;
   pintarCiudades(); pintarPanel();
   parar();
   mapa[QUIETO ? "jumpTo" : "easeTo"]({ center: [LUGARES[k][2], LUGARES[k][1]], zoom: Math.max(CERCA, Math.min(mapa.getZoom(), 10)), duration: 700 });
@@ -833,18 +880,29 @@ $("btnInvitar").onclick = async () => {
 /* ---------- aciertos ---------- */
 function pintarAciertos() {
   const a = estado.aciertos;
-  $("secAciertos").hidden = !a?.casos;
+  $("secAciertos").hidden = !a?.casos && $("marcador").hidden;
+  $("aciertos").hidden = $("frAciertos").hidden = !a?.casos;
   if (!a?.casos) return;
   const de = (n, t) => (t ? `${n} de ${t}` : "Sin casos");
   $("aciertos").innerHTML = [["Llovió y la app ya avisaba", de(a.ambas, a.llovio)], ["La app avisaba y llovió", de(a.ambas, a.avisaba)]].map(([x, y]) => `<div><dt>${x}</dt><dd>${y}</dd></div>`).join("");
-  $("frAciertos").textContent = `Desde el ${new Date(a.desde * 1000).toLocaleDateString("es-EC", { day: "numeric", month: "long", timeZone: "America/Guayaquil" })}, según los aeropuertos de Santa Rosa y Cuenca y los reportes de la gente. Cada caso es una hora en una ciudad.${a.llovio < 30 ? " Todavía son pocos casos." : ""}`;
+  $("frAciertos").textContent = `Desde el ${new Date(a.desde * 1000).toLocaleDateString("es-EC", { day: "numeric", month: "long", timeZone: "America/Guayaquil" })}, según los aeropuertos de Santa Rosa y Cuenca, las estaciones del INAMHI en Huaquillas y Portovelo y los reportes de la gente. Cada caso es una hora en una ciudad.${a.llovio < 30 ? " Todavía son pocos casos." : ""}`;
+}
+
+// quien anuncia mejor si va a llover: se muestra cuando hay dos semanas de comparacion, gane quien gane
+async function leerMarcador() {
+  if (leerMarcador.ya) return; leerMarcador.ya = true;
+  const m = await fetch("/api/marcador").then((r) => r.json()).catch(() => null);
+  if (!(m?.dias >= 14) || m.casos < 40) return;
+  $("marcador").hidden = false;
+  $("marcador").innerHTML = `<p>Pronóstico de lluvia comparado con otras fuentes</p><dl class="datos">${[["Esta app", "app"], ["Open-Meteo", "openmeteo"], ["yr.no", "yr"]].map(([n, k]) => `<div><dt>${n}</dt><dd>${m.fuentes[k].bien} de ${m.casos}</dd></div>`).join("")}</dl><p class="suave">Aciertos en ${m.dias} días, de día y de noche, comprobados con aeropuertos, estaciones y respuestas de la gente. Acierta quien anuncia 50 % o más y llueve, o menos y no llueve. Llovió en ${m.llovio} de ${m.casos}.</p>`;
+  pintarAciertos();
 }
 
 /* ---------- pestañas ---------- */
 const VISTAS = ["Ahora", "Pronostico", "Inundaciones"];
 function verVista(v) {
   if (v === vista) return $("panel").scrollTo({ top: 0, behavior: QUIETO ? "auto" : "smooth" });
-  vista = v; $("panel").scrollTop = 0; if (v === "Inundaciones") { leerCalles(); if (!navigator.connection?.saveData) setTimeout(() => conCalles(() => cargarTramos()).catch(() => {}), 600); } // asi la hoja de reportar abre al instante
+  vista = v; $("panel").scrollTop = 0; if (v !== "Inundaciones") leerMarcador(); if (v === "Inundaciones") { leerCalles(); if (!navigator.connection?.saveData) setTimeout(() => conCalles(() => cargarTramos()).catch(() => {}), 600); } // asi la hoja de reportar abre al instante
   for (const x of VISTAS) { $("v" + x).hidden = x !== v; $("p" + x).setAttribute("aria-selected", x === v); $("p" + x).tabIndex = x === v ? 0 : -1; }
   if (enCalles && v !== "Inundaciones") verCalles(false);
 }
@@ -864,8 +922,8 @@ async function actualizar(alEntrar) {
     const n = await (await fetch("/api/estado")).json();
     if (n && n.flujos && n.imagen !== estado?.imagen) { parar(); estado = n; if (listo) prepararMapa(); else cielo.poner(n); }
     pintarPanel();
-    const t = estado?.lugares?.[lugar]?.tipo ?? null;
-    if (tipoAntes === "nada" && t && t !== "nada") avisoDentro(estado.lugares[lugar]);
+    const t = estado?.lugares?.[lugar]?.avisa ?? null;
+    if (tipoAntes === 0 && t) avisoDentro(estado.lugares[lugar]);
     tipoAntes = t;
   } catch (e) { if (!estado) { $("titular").textContent = "Sin conexión"; $("detalle").textContent = "Se reintentará en un minuto."; } else console.error(e); }
 }
@@ -898,6 +956,7 @@ $("btnInforme").onclick = () => {
       if (!window.Mp4Muxer) await guion("/mp4/mp4-muxer.js");
       if (!window.crearInforme) await guion("/video.js");
       const datos = resumen(lugar), pr = estado.pronostico?.[lugar];
+      if (datos.grado) datos.filas = [["Nivel de tormenta", `${GRADOS[datos.grado]}, ${datos.grado} de 4`], ...datos.filas.filter((x) => x[0] !== "Duración restante")];
       if (pr?.temp != null) datos.filas.splice(5, datos.filas.length, ["Temperatura", `${Math.round(pr.temp)} °C, sensación ${Math.round(pr.sens)}`]);
       const f = await crearInforme({ cielo, estado, lugar, lugares: LUGARES, mias, limites: await limites, desde, hasta, datos, avance: (v) => $("vBarra") && ($("vBarra").value = v), cancelado: () => !vivo || $("velo").hidden });
       if (!f || !vivo) return;
@@ -1074,29 +1133,30 @@ function hojaActivar(elegidas) {
   const activo = activos();
   hoja(`<h2 id="hojaTitulo">${activo ? "Tus avisos" : "Recibir avisos de tormenta"}</h2>
     <p>${activo ? `Activados en este dispositivo.${estado ? ` Última revisión del satélite: ${hhmm(estado.hora)}.` : ""}` : "La notificación llega aunque la app esté cerrada."}</p>
-    <p>Avisa cuando una tormenta va hacia tu ciudad, cuando empieza o se intensifica, cada 3 horas si sigue fuerte y cuando termina.</p>
+    <p>Un aviso por tormenta, cuando está por llegar o empieza, con su nivel, la hora y la probabilidad de lluvia. Solo se repite si se vuelve más fuerte.</p>
     ${elegidas === true ? "" : `<h3>Ciudades (hasta ${MAX_CIUDADES})</h3>${fichas()}`}
-    <label class="campo"><span>Solo tormentas fuertes<small>Con rayos cerca</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
+    <div class="campo" id="cCasa"><span>Vivo en<small>Aquí se avisa toda tormenta con lluvia probable. En tus otras ciudades, solo las fuertes</small></span><span class="horas2"><select id="hCasa" aria-label="Ciudad donde vivo">${Object.entries(LUGARES).map(([k, v]) => `<option value="${k}"${k === gustos().casa ? " selected" : ""}>${v[0]}</option>`).join("")}</select></span></div>
+    <label class="campo"><span>Solo tormentas fuertes<small>Niveles 3 y 4 de 4</small></span><input type="checkbox" id="hMin"${leer("minimo") === "3" ? " checked" : ""}></label>
     <label class="campo"><span>Resumen cada mañana<small>A qué horas puede llover ese día</small></span><input type="checkbox" id="hRes"${leer("resumen") === "0" ? "" : " checked"}></label>
-    <label class="campo"><span>Rayo cercano<small>A 5 km o menos del centro de la ciudad</small></span><input type="checkbox" id="hRay"${leer("rayo") === "0" ? "" : " checked"}></label>
-    <label class="campo"><span>Preguntarme si está lloviendo<small>Una vez por tormenta, cuando está sobre tu ciudad</small></span><input type="checkbox" id="hPre"${leer("preguntas") === "0" ? "" : " checked"}></label>
+    <label class="campo"><span>Cuando termina la tormenta</span><input type="checkbox" id="hFin"${leer("fin") === "1" ? " checked" : ""}></label>
+    <label class="campo"><span>Rayo cercano<small>A 5 km o menos del centro de tu ciudad, si no hubo aviso de tormenta</small></span><input type="checkbox" id="hRay"${leer("rayo") === "0" ? "" : " checked"}></label>
+    <label class="campo"><span>Preguntarme si está lloviendo<small>Como mucho una vez al día, con una tormenta sobre tu ciudad</small></span><input type="checkbox" id="hPre"${leer("preguntas") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Calles inundadas en Machala<small>Cuando dos personas confirman la misma calle con foto</small></span><input type="checkbox" id="hCal"${leer("avisoCalles") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Clases suspendidas en Machala<small>UTMACH y planteles, cuando lo publica un medio conocido o coinciden dos publicaciones</small></span><input type="checkbox" id="hCla"${leer("avisoClases") === "0" ? "" : " checked"}></label>
     <label class="campo"><span>Cortes de luz programados en Machala<small>Los que publica la prensa, con fecha y sector</small></span><input type="checkbox" id="hLuz"${leer("avisoLuz") === "0" ? "" : " checked"}></label>
-    <div class="campo" id="cCasa"><span>Vivo en<small>La pregunta es sobre esta ciudad</small></span><span class="horas2"><select id="hCasa" aria-label="Ciudad donde vivo">${Object.entries(LUGARES).map(([k, v]) => `<option value="${k}"${k === gustos().casa ? " selected" : ""}>${v[0]}</option>`).join("")}</select></span></div>
-    <label class="campo"><span>Horas de silencio<small>Solo pasan tormentas fuertes y advertencias del INAMHI</small></span><input type="checkbox" id="hSil"${silencio() ? " checked" : ""}></label>
+    <label class="campo"><span>Horas de silencio<small>Solo pasan tormentas fuertes y advertencias severas del INAMHI</small></span><input type="checkbox" id="hSil"${silencio() ? " checked" : ""}></label>
     <div class="campo" id="cSil"><span>De noche</span><span class="horas2"><select id="hS1" aria-label="Desde">${[19, 20, 21, 22, 23, 0].map((h) => `<option value="${h}"${h === (silencio() || [22])[0] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select>a<select id="hS2" aria-label="Hasta">${[5, 6, 7, 8].map((h) => `<option value="${h}"${h === (silencio() || [0, 6])[1] ? " selected" : ""}>${dosCifras(h)}</option>`).join("")}</select></span></div>
     <button class="principal" id="hSi">${activo ? "Guardar" : "Activar avisos"}</button>
     ${activo ? '<button class="segundo" id="hProbar">Enviarme un aviso de prueba</button><button class="segundo" id="hSonido">' + (esIOS ? "Escuchar el sonido con la app abierta" : "Escuchar el sonido") + '</button><button class="segundo" id="hBaja">Desactivar avisos</button>' : '<button class="segundo" id="hNo">Ahora no</button>'}
     <p class="fino">${esIOS ? "En iPhone, con la app cerrada, los avisos usan el sonido del sistema. " : ""}Estimación automática por satélite. No reemplaza los avisos del INAMHI.</p>
     <p class="resultado" id="hTxt" aria-live="polite"></p>`);
-  const ver = () => { $("cSil").hidden = !$("hSil").checked; $("cCasa").hidden = !$("hPre").checked; };
-  $("hSil").onchange = $("hPre").onchange = ver; ver();
+  const ver = () => { $("cSil").hidden = !$("hSil").checked; };
+  $("hSil").onchange = ver; ver();
   const aplicar = elegidas === true ? () => {} : cuidarFichas(), decir = (t) => { if ($("hTxt")) $("hTxt").textContent = t; };
   $("hSi").onclick = async () => {
     // El permiso se pide directo en el toque: iPhone lo exige asi.
     const permiso = Notification.requestPermission();
-    aplicar(); guardar("minimo", $("hMin").checked ? "3" : "2"); guardar("resumen", $("hRes").checked ? "1" : "0");
+    aplicar(); guardar("minimo", $("hMin").checked ? "3" : "2"); guardar("resumen", $("hRes").checked ? "1" : "0"); guardar("fin", $("hFin").checked ? "1" : "0");
     guardar("rayo", $("hRay").checked ? "1" : "0"); guardar("preguntas", $("hPre").checked ? "1" : "0"); guardar("avisoCalles", $("hCal").checked ? "1" : "0"); guardar("avisoClases", $("hCla").checked ? "1" : "0"); guardar("avisoLuz", $("hLuz").checked ? "1" : "0"); guardar("casa", $("hCasa").value); guardar("silencio", $("hSil").checked ? `${$("hS1").value},${$("hS2").value}` : "");
     $("hSi").disabled = terminarPermiso.ocupado = true; decir("Un momento…");
     // Edge y Chrome a veces no abren la pregunta: solo dejan una campana en la barra de direcciones
@@ -1138,7 +1198,7 @@ async function mandar(ruta, datos, keepalive = true) { // con keepalive el naveg
 }
 // silencio nocturno guardado como "22,6"
 const silencio = () => { const h = (leer("silencio") || "").split(",").map(Number); return h.length === 2 && h[0] !== h[1] ? h : null; };
-const gustos = () => ({ rayo: leer("rayo") !== "0", preguntas: leer("preguntas") !== "0", calles: leer("avisoCalles") !== "0", clases: leer("avisoClases") !== "0", luz: leer("avisoLuz") !== "0", casa: LUGARES[leer("casa")] ? leer("casa") : mias[0], silencio: silencio() });
+const gustos = () => ({ rayo: leer("rayo") !== "0", preguntas: leer("preguntas") !== "0", calles: leer("avisoCalles") !== "0", clases: leer("avisoClases") !== "0", luz: leer("avisoLuz") !== "0", fin: leer("fin") === "1", casa: LUGARES[leer("casa")] ? leer("casa") : mias[0], silencio: silencio() });
 async function suscribir() {
   const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, mal) => setTimeout(() => mal(new Error("recarga la página e inténtalo otra vez")), 10000))]);
   let s = await reg.pushManager.getSubscription();
@@ -1149,7 +1209,7 @@ async function suscribir() {
   const r = await mandar("/api/suscribir", { sub: s.toJSON(), lugares: mias, minimo: +(leer("minimo") || 2), resumen: leer("resumen") !== "0", ...gustos() });
   if (r.yo) guardar("yo", r.yo);
   if (r.panel) { guardar("panel", r.panel); verPanel(); }
-  guardar("suscrito", "1"); guardar("version", "7"); marcarPunto();
+  guardar("suscrito", "1"); guardar("version", "8"); marcarPunto();
   return r;
 }
 const marcarPunto = () => { $("punto").hidden = !!leer("suscrito"); };
@@ -1177,7 +1237,7 @@ if ("serviceWorker" in navigator) {
   });
 }
 pintarCiudades(); marcarPunto(); verPanel(); if (leer("ubicacion")) ubicar(false); $("ciudad").textContent = LUGARES[lugar][0]; actualizar();
-if (activos() && leer("version") !== "7") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
+if (activos() && leer("version") !== "8") suscribir().catch(() => {}); // completa las opciones nuevas de quien ya tenia avisos
 setInterval(actualizar, 60000); setInterval(() => { pintarGente(); pintarReportes(); }, 15000);
 // en la computadora la pagina puede quedar abierta horas: se actualiza cuando nadie la esta usando
 let ultimoToque = Date.now(); for (const t of ["pointerdown", "keydown", "wheel"]) addEventListener(t, () => (ultimoToque = Date.now()), { passive: true });

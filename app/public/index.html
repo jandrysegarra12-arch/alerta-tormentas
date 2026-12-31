@@ -50,7 +50,7 @@
   <div id="control">
     <button id="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
     <div class="linea">
-      <div class="lectura"><output id="horaImg">--:--</output><span id="tipoImg"></span><span class="escala"><span>Débil</span><i></i><span>Extremo</span></span></div>
+      <div class="lectura"><output id="horaImg">--:--</output><span id="tipoImg"></span><span class="escala"><span>Débil</span><i></i><span>Extrema</span></span></div>
       <input id="barra" type="range" min="0" max="120" value="60" aria-label="Hora">
     </div>
   </div>
@@ -60,7 +60,7 @@
   <button id="asa" aria-label="Ampliar o reducir el panel"><span></span></button>
   <section class="actual">
     <div><h1 id="ciudad"></h1><p id="cielo"></p></div>
-    <div id="grados"></div>
+    <dl id="grados"></dl>
   </section>
   <nav id="pestanas" role="tablist" aria-label="Secciones">
     <button role="tab" id="pAhora" data-v="Ahora" aria-controls="vAhora" aria-selected="true">Ahora</button>
@@ -71,8 +71,9 @@
   <div class="vista" id="vAhora" role="tabpanel" aria-labelledby="pAhora">
     <section id="alerta" aria-live="polite">
       <h2 id="titular">Leyendo el satélite</h2>
-      <div id="grado" class="nivel" hidden></div>
       <p id="detalle"></p>
+      <dl id="claves"></dl>
+      <div id="grado" class="nivel" hidden></div>
       <details id="masDatos" class="mas"><summary>Ver detalles</summary><dl id="datos" class="datos"></dl><p id="revision" hidden></p></details>
     </section>
     <section id="secHoy" hidden>
@@ -91,6 +92,11 @@
       <p class="suave">¿Está lloviendo justo ahora?</p>
       <div class="tres" id="respuestas"><button data-v="0">No llueve</button><button data-v="1">Llueve poco</button><button data-v="2">Llueve fuerte</button></div>
       <p id="txGente" aria-live="polite"></p>
+    </section>
+    <section id="secLlovio" hidden>
+      <h3 id="prLlovio"></h3>
+      <p class="suave" id="txLlovio" aria-live="polite">Un toque al día. Sirve para comprobar si el pronóstico acertó.</p>
+      <div class="tres" id="llovio"><button data-v="0">No llovió</button><button data-v="1">Llovió poco</button><button data-v="2">Llovió fuerte</button></div>
     </section>
     <section id="secPreguntar">
       <h3>Preguntar a la app</h3>
@@ -123,7 +129,7 @@
       <div id="horas" tabindex="0" aria-label="Pronóstico por horas"></div>
     </section>
     <dl id="medidas" class="medidas"></dl>
-    <section id="secDias" hidden><h3>7 días</h3><div id="dias"></div></section>
+    <section id="secDias" hidden><h3>7 días</h3><p class="suave">Probabilidad de lluvia de día (7:00 a 20:00) y de noche (20:00 a 7:00).</p><div id="dias"></div></section>
     <section id="secViaje" hidden>
       <h3>Mi viaje</h3>
       <div class="rango viaje"><label>Desde<select id="vjDe"></select></label><label>Hasta<select id="vjA"></select></label><label>Salida<select id="vjHora"></select></label></div>
@@ -131,7 +137,7 @@
       <ol id="paradas"></ol>
     </section>
     <section id="secModelos" hidden><details class="mas"><summary id="titModelos"></summary><div id="modelos"></div></details></section>
-    <section id="secAciertos" hidden><h3>Aciertos de la app</h3><dl id="aciertos"></dl><p id="frAciertos" class="suave"></p></section>
+    <section id="secAciertos" hidden><h3>Aciertos de la app</h3><dl id="aciertos"></dl><p id="frAciertos" class="suave"></p><div id="marcador" hidden></div></section>
   </div>
 
   <div class="vista" id="vInundaciones" role="tabpanel" aria-labelledby="pInundaciones" hidden>

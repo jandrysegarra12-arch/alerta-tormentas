@@ -17,9 +17,19 @@ async function abrirPanel() {
   const horas = Object.entries(d.horas).sort((a, b) => b[1] - a[1])[0];
   const enviados = Object.entries({ tormenta: "Tormenta", fin: "Fin de tormenta", rayo: "Rayo cercano", pregunta: "Pregunta de lluvia", inamhi: "INAMHI", inunda: "Riesgo de inundación", gente: "Lluvia confirmada", calle: "Calle inundada", resumen: "Resumen de la mañana" }).map(([k, n]) => [n, c("aviso:" + k)]).filter((x) => x[1]);
   const total = enviados.reduce((s, x) => s + x[1], 0), s = d.sistema, min = s && Math.round((Date.now() - Date.parse(s.hora)) / MIN);
+  // repaso diario, marcador y ajuste automatico
+  const ES = { bien: "Funcionó bien", vigilar: "Conviene vigilar", mal: "Hubo problemas" }, ma = d.marcador, ca = d.calibrado || {};
+  const repaso = (x) => `<li><small>${new Date(x.dia + "T12:00").toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "long" })} · ${ES[x.estado]}</small>${esc(x.texto)}${x.comentario ? `<p>Comentario de la IA: ${esc(x.comentario)}</p>` : x.motivos?.length ? `<p>Motivo: ${esc(x.motivos.join("; "))}.</p>` : ""}</li>`;
+  const ajuste = (x) => (!x ? "Sin dato" : x.activo ? "Corrigiendo" : x.n < 60 || x.semanas < 3 ? "Faltan datos" : "No hace falta"), detalle = (x) => (!x ? "" : `${num(x.n)} casos en ${x.semanas} ${x.semanas === 1 ? "semana" : "semanas"}`);
   const QUE = { no_llueve: "Quitó la tormenta", llueve: "Confirmó la lluvia", mantener: "No cambió nada" };
 
   hoja(`<h2 id="hojaTitulo">Panel</h2><p>El servidor entrega estos datos solo a tus equipos. Quien abra el mismo enlace no ve este botón ni puede pedirlos.</p>
+    <h3>Repaso diario</h3><p>La app se revisa sola cada mañana a las 7:00. El programa cuenta las cifras y la IA las comenta.</p>
+    ${d.repasos.length ? `<ul class="coment">${repaso(d.repasos[0])}</ul>${d.repasos[1] ? `<details><summary>Días anteriores</summary><ul class="coment">${d.repasos.slice(1).map(repaso).join("")}</ul></details>` : ""}` : "<p>Todavía no hay ninguno. El primero sale después del primer día completo.</p>"}
+    <h3>Marcador</h3><p>Quién anuncia mejor si va a llover, comprobado con los aeropuertos, las estaciones del INAMHI y las respuestas de la gente. Acierta quien anuncia 50 % o más y llueve, o menos y no llueve.</p>
+    ${ma.casos ? `<dl class="datos">${dato("Esta app", `${ma.fuentes.app.bien} de ${ma.casos}`)}${dato("Open-Meteo", `${ma.fuentes.openmeteo.bien} de ${ma.casos}`)}${dato("yr.no", `${ma.fuentes.yr.bien} de ${ma.casos}`)}</dl><p class="leyenda">${ma.dias} ${ma.dias === 1 ? "día" : "días"}. Llovió en ${ma.llovio} de ${ma.casos}.${ma.dias < 14 ? " Los demás lo verán en la app cuando haya 14 días." : ""}</p>` : "<p>Aún sin días completos para comparar.</p>"}
+    <h3>Ajuste automático</h3><p>Cada semana la app compara lo que anunció con lo que pasó y corrige sus porcentajes, solo si así se equivoca menos.</p>
+    <dl class="datos">${dato("Lluvia de día", ajuste(ca.d), detalle(ca.d))}${dato("Lluvia de noche", ajuste(ca.n), detalle(ca.n))}${dato("Próxima hora", s?.ajuste?.activo ? "Corrigiendo" : (s?.ajuste?.n || 0) < 25 || (s?.ajuste?.dias || 0) < 6 ? "Faltan datos" : "No hace falta", `${num(s?.ajuste?.n)} casos en ${s?.ajuste?.dias || 0} días`)}</dl>
     <h3>Personas</h3><p>Celulares que ya eligieron su ciudad, sin contar los tuyos.</p>
     <dl class="datos">${dato("Hoy", num(p.hoy), p.nuevasHoy ? `${num(p.nuevasHoy)} por primera vez` : "")}${dato("Últimos 7 días", num(p.semana), p.nuevasSemana ? `${num(p.nuevasSemana)} por primera vez` : "")}${dato("Últimos 30 días", num(p.mes))}${dato("Desde el inicio", num(p.total))}${dato("Entradas hoy", num(dias[13].v))}${dato("Hora con más uso", horas ? `${horas[0]}:00` : "Sin dato")}</dl>${p.soloMiraron ? `<p class="leyenda">Otros ${num(p.soloMiraron)} abrieron el enlace sin instalarla o sin elegir ciudad.</p>` : ""}
     <p class="leyenda" id="pDia">Personas por día, 14 días</p>
@@ -34,14 +44,14 @@ async function abrirPanel() {
     <h3>Ciudades que siguen</h3><p>Cada celular puede seguir hasta 4.</p>${filas(orden(d.avisos.siguen))}
     <h3>Dispositivos, 30 días</h3>${filas(d.equipos.map((x) => [`${x.equipo}`, x.n]).sort((a, b) => b[1] - a[1]))}<p>Con la app instalada: ${num(d.equipos.reduce((q, x) => q + x.inst, 0))} de ${num(d.equipos.reduce((q, x) => q + x.n, 0))}.</p>
     <h3>Reportes de lluvia, 7 días</h3>
-    <dl class="datos">${dato("Respuestas", num(d.reportes.n))}${dato("Personas", num(d.reportes.g))}${dato("Dijeron que sí", num(d.reportes.si))}</dl>
+    <dl class="datos">${dato("Respuestas", num(d.reportes.n))}${dato("Personas", num(d.reportes.g))}${dato("Dijeron que sí", num(d.reportes.si))}${dato("¿Llovió hoy?", num(d.llovieron.n), `${num(d.llovieron.g)} ${d.llovieron.g === 1 ? "persona" : "personas"}`)}</dl>
     <h3>Calles inundadas, 24 horas</h3>
     ${d.calles.length ? `<ul class="coment" id="pCalles">${d.calles.map((x) => `<li><small>${cuando(x.t)} · ${x.estado === 5 ? "Ya bajó el agua" : x.estado ? (x.seguro ? "Publicada" : "Se muestra con dos personas") : "Rechazada por la IA"}</small><b>${esc(x.lugar)}</b>, ${ALTURAS[x.h].toLowerCase()}. ${esc(x.nota || "")}${x.con ? `<img class="foto" src="/api/foto/${x.id}.jpg" alt="Foto enviada" loading="lazy">` : ""}<div class="dos"><button data-id="${x.id}">Borrar</button><button data-id="${x.id}" data-b="1">Borrar y bloquear</button></div></li>`).join("")}</ul>` : "<p>Sin reportes.</p>"}
     <h3>Revisiones de la IA</h3>
     <dl class="datos">${dato("Hoy", num(c("ia:revisiones", "hoy")))}${dato("Últimos 7 días", num(c("ia:revisiones")), c("ia:fallos") ? `${num(c("ia:fallos"))} fallaron` : "")}${dato("Cuota gratis de hoy", `${Math.min(100, Math.round(c("ia:neuronas", "hoy") / 100))} %`)}</dl>
     ${d.decisiones.length ? `<ul class="coment">${d.decisiones.map((x) => `<li><small>${esc(nombre(x.lugar))} · ${cuando(x.t)} · ${x.si} de ${x.n} dijeron que llueve</small><b>${QUE[x.decision] || ""} (seguridad ${x.confianza} %)</b> ${esc(x.texto)}<details><summary>Cómo lo pensó</summary>${esc(x.analisis || "")}</details></li>`).join("")}</ul>` : "<p>Aún no ha hecho falta ninguna.</p>"}
     <h3>Sistema</h3>
-    ${s ? `<dl class="datos">${dato("Última revisión", `hace ${min} min`)}${dato("Imagen del satélite", hhmm(s.imagen))}${dato("Rayos", s.rayos ? "Bien" : "Sin dato")}${dato("INAMHI", s.inamhi ? "Bien" : "Sin conexión")}${dato("Aeropuertos", `${s.aeropuertos} de 2`)}${dato("Casos aprendidos", num(s.ajuste?.n))}</dl>` : "<p>Sin datos del servidor.</p>"}
+    ${s ? `<dl class="datos">${dato("Última revisión", `hace ${min} min`)}${dato("Imagen del satélite", hhmm(s.imagen))}${dato("Rayos", s.rayos ? "Bien" : "Sin dato")}${dato("INAMHI", s.inamhi ? "Bien" : "Sin conexión")}${dato("Aeropuertos y estaciones", `${s.aeropuertos} de 6`)}${dato("Casos aprendidos", num(s.ajuste?.n))}</dl>` : "<p>Sin datos del servidor.</p>"}
     <button class="principal" id="hOk">Cerrar</button>`);
   $("hOk").onclick = cerrar;
   if ($("pCalles")) $("pCalles").onclick = async (e) => {

@@ -59,6 +59,9 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
   const hora = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
   const fecha = new Date(desde).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Guayaquil" });
 
+  // un titular largo baja de tamaño hasta que entra completo
+  let tam = 38, titular; do { titular = `600 ${tam}px Barlow`; g.font = titular; } while (g.measureText(datos.titulo).width > w - 72 && --tam > 22);
+
   function dibujar(t) {
     gl.viewport(0, 0, R.w, R.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     pintor.plano(identidad, caja, t);
@@ -82,7 +85,7 @@ async function crearInforme({ cielo, estado, lugar, lugares, mias, limites, desd
     const y = R.y + R.h, f = (t - desde) / Math.max(1, hasta - desde), fu = Math.min(1, Math.max(0, (cielo.ultimo - desde) / Math.max(1, hasta - desde)));
     g.fillStyle = "#2a2f34"; g.fillRect(0, y, w, 6); g.fillStyle = "#ffb59f"; g.fillRect(w * fu, y, Math.max(0, w * (f - fu)), 6); g.fillStyle = "#f2f3f1"; g.fillRect(0, y, w * Math.min(f, fu), 6);
     // datos
-    g.textAlign = "left"; g.fillStyle = datos.alerta ? "#ff7f61" : "#f2f3f1"; g.font = "600 38px Barlow"; g.fillText(datos.titulo, 36, y + 64);
+    g.textAlign = "left"; g.fillStyle = datos.alerta ? "#ff7f61" : "#f2f3f1"; g.font = titular; g.fillText(datos.titulo, 36, y + 64);
     datos.filas.slice(0, 6).forEach(([a, v], i) => {
       const x = 36 + (i % 2) * 336, yy = y + 112 + Math.floor(i / 2) * 78;
       g.fillStyle = "#9aa1a6"; g.font = "500 22px Barlow"; g.fillText(a, x, yy);

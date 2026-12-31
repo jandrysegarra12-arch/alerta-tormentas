@@ -53,33 +53,43 @@ const lista = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " 
 
 // "las 19:20" en hora de Ecuador, redondeada a 10 minutos
 const hora = (t) => { const d = new Date((Math.round(t / 600) * 600 - 18000) * 1000), h = d.getUTCHours(); return `${h === 1 ? "la" : "las"} ${h || "00"}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+// probabilidad mas alta de la proxima hora, de cinco en cinco
+const lluvia = (l) => (l.h60 ? Math.round(Math.max(...l.h60) / 5) * 5 : null);
+// si ya llueve no se habla de probabilidad. Con la tormenta encima se dice con palabras; el porcentaje queda para lo que todavia no llega
+const conAgua = (f, p, modo) => (!p || modo === "llueve" ? f : modo === "encima" ? `${f} Lluvia ${p >= 50 ? "probable" : "posible"}.` : `${f} Probabilidad de lluvia: ${p} %.`);
+const modoDe = (l) => (l.llueve ? "llueve" : l.tipo === "aqui" && !l.activa ? "encima" : "falta");
 // Una frase por situacion: si varias ciudades tienen la misma tormenta (30 min de diferencia o menos) se dice una sola vez.
 function frases(con) {
   const g = [], cerca = (a, b) => (a == null || b == null ? a == b : Math.abs(a - b) <= 1800);
   for (const l of con) {
-    const x = g.find((q) => q.tipo === l.tipo && (l.ini ? q.ini && q.abierto === l.abierto && cerca(q.ini, l.ini) && cerca(q.fin, l.fin) : q.frase === (l.frase || l.texto)));
-    if (!x) { g.push({ tipo: l.tipo, ini: l.ini, fin: l.fin, abierto: l.abierto, frase: l.frase || l.texto, n: [l.nombre] }); continue; }
-    x.n.push(l.nombre);
+    const x = g.find((q) => q.tipo === l.tipo && q.modo === modoDe(l) && (l.ini ? q.ini && q.abierto === l.abierto && cerca(q.ini, l.ini) && cerca(q.fin, l.fin) : q.frase === (l.frase || l.texto)));
+    if (!x) { g.push({ tipo: l.tipo, ini: l.ini, fin: l.fin, abierto: l.abierto, frase: l.frase || l.texto, modo: modoDe(l), p: lluvia(l), n: [l.nombre] }); continue; }
+    x.n.push(l.nombre); x.p = Math.max(x.p, lluvia(l));
     if (!l.ini) continue;
     x.ini = Math.min(x.ini, l.ini); if (l.fin) x.fin = Math.max(x.fin, l.fin);
     x.frase = `Desde ${hora(x.ini)}${!x.fin ? ". Aún no se puede estimar a qué hora termina." : x.abierto ? `. Continuará al menos hasta ${hora(x.fin)}.` : ` hasta ${hora(x.fin)} aproximadamente.`}`;
   }
-  return g.length === 1 ? g[0].frase : g.map((x) => `${lista(x.n)}: ${x.frase[0].toLowerCase()}${x.frase.slice(1)}`).join("\n");
+  return g.length === 1 ? conAgua(g[0].frase, g[0].p, g[0].modo) : g.map((x) => `${lista(x.n)}: ${conAgua(x.frase[0].toLowerCase() + x.frase.slice(1), x.p, x.modo)}`).join("\n");
 }
-// Un solo aviso para todas las ciudades que sigue la persona.
-export function componer(claves, lugares, minimo) {
+const GRADO = ["", "débil", "moderada", "fuerte", "extrema"];
+// Un solo aviso para todas las ciudades que sigue la persona. minimo: 1 cualquier tormenta con lluvia probable, 2 solo fuertes.
+export function componer(claves, lugares, minimo = 1) {
   const todos = claves.map((k) => lugares[k]).filter(Boolean);
-  const con = todos.filter((l) => l.tipo !== "nada" && l.nivel >= minimo);
-  if (!con.length) return { titulo: `Sin tormenta en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Recibirás un aviso si se acerca una.", nivel: 0 };
-  const nivel = Math.max(...con.map((l) => l.nivel));
-  if (con.length === 1) return { titulo: con[0].titulo, texto: con[0].texto, nivel };
+  const imp = (l) => l.avisa ?? Math.max(0, l.nivel - 1); // sin ese dato manda el nivel
+  const con = todos.filter((l) => imp(l) >= minimo);
+  if (!con.length) return { titulo: todos.length === 1 ? todos[0].titulo : `Sin tormentas fuertes en ${lista(todos.map((l) => l.nombre))}`, texto: todos.length === 1 ? todos[0].texto : "Recibirás un aviso si se acerca una.", nivel: 0 };
+  const nivel = Math.max(...con.map(imp)) + 1;
+  const r = con.filter((l) => l.rayos30 && l.rayo_km != null).sort((a, b) => a.rayo_km - b.rayo_km)[0], km = r && Math.max(1, Math.round(r.rayo_km));
+  if (con.length === 1) return { titulo: con[0].titulo, texto: `${conAgua(con[0].frase || con[0].texto, lluvia(con[0]), modoDe(con[0]))}${con[0].frase && r ? ` Rayo más cercano: a ${km} km.` : ""}`, nivel };
   // en la zona exterior de la nube no hay tormenta sobre la ciudad: solo posible lluvia, o la tormenta viene detras
-  const ext = (l) => l.clase === "exterior", de = (f) => con.filter(f).map((l) => l.nombre);
-  const aqui = de((l) => l.tipo === "aqui" && !ext(l)), viene = de((l) => (l.tipo === "viene" && !ext(l)) || (l.tipo === "aqui" && ext(l) && l.activa)), agua = de((l) => ext(l) && !(l.tipo === "aqui" && l.activa));
-  const titulo = agua.length ? [aqui.length && `Tormenta en ${lista(aqui)}`, viene.length && `Tormenta en camino a ${lista(viene)}`, `Posible lluvia en ${lista(agua)}`].filter(Boolean).map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join("; ") : !viene.length ? `Tormenta en ${lista(aqui)}` : !aqui.length ? `Tormenta en camino a ${lista(viene)}` : `Tormenta en ${lista(aqui)}, también va a ${lista(viene)}`;
-  const r = con.filter((l) => l.rayos30 && l.rayo_km != null).sort((a, b) => a.rayo_km - b.rayo_km)[0];
-  return { titulo, texto: frases(con) + (r ? `\nRayo más cercano: a ${Math.max(1, Math.round(r.rayo_km))} km de ${r.nombre}.` : ""), nivel };
+  const cual = (l) => (l.tipo === "nada" || (l.clase === "exterior" && !(l.tipo === "aqui" && l.activa)) ? (l.llueve ? "moja" : "agua") : l.tipo === "viene" || l.clase === "exterior" ? "viene" : "aqui");
+  const de = (q) => con.filter((l) => cual(l) === q), n = (l) => lista(l.map((x) => x.nombre)), [aqui, viene, moja, agua] = ["aqui", "viene", "moja", "agua"].map(de);
+  const fuerza = (l) => (l.length && l.every((x) => x.grado === l[0].grado) ? " " + GRADO[l[0].grado || 0] : "").trimEnd();
+  const partes = !moja.length && !agua.length && aqui.length && viene.length ? [`Tormenta${fuerza([...aqui, ...viene])} en ${n(aqui)}, también va a ${n(viene)}`]
+    : [aqui.length && `Tormenta${fuerza(aqui)} en ${n(aqui)}`, viene.length && `Tormenta${fuerza(viene)} en camino a ${n(viene)}`, moja.length && `Lluvia en ${n(moja)}`, agua.length && `${agua.every((l) => lluvia(l) >= 50) ? "Lluvia probable" : "Posible lluvia"} en ${n(agua)}`].filter(Boolean);
+  return { titulo: partes.map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join("; "), texto: frases(con) + (r ? `\nRayo más cercano: a ${km} km de ${r.nombre}.` : ""), nivel };
 }
+const minimoDe = (s) => (s.minimo === 3 ? 2 : 1);
 
 function componerResumen(claves, resumen) {
   const r = claves.map((k) => resumen[k]).filter(Boolean);
@@ -87,8 +97,8 @@ function componerResumen(claves, resumen) {
   return { titulo: "Pronóstico de lluvia de hoy", texto: r.map((x) => `${x.titulo.replace("Hoy en ", "")}. ${x.texto}`).join("\n"), nivel: 0 };
 }
 // Final de la tormenta. Si termino en varias ciudades a la vez va en un solo aviso.
-export function componerFin(claves, fin, minimo) {
-  const l = claves.map((k) => fin[k]).filter((x) => x && x.nivel >= minimo);
+export function componerFin(claves, fin, minimo = 1) {
+  const l = claves.map((k) => fin[k]).filter((x) => x && (x.imp ?? 1) >= minimo);
   if (!l.length) return null;
   if (l.length === 1) return { titulo: l[0].titulo, texto: l[0].texto, nivel: 0 };
   const q = l[0].titulo.match(/^Terminó la (tormenta|lluvia) en /)?.[1];
@@ -139,7 +149,7 @@ function endpointValido(e) {
 async function avisoActual(env) {
   const e = await env.DATOS.get("estado", "json");
   const viejo = !e || Date.now() - Date.parse(e.hora) > 45 * 60000;
-  return (s) => (viejo ? { titulo: "Avisos activados", texto: "Recibirás un aviso cuando se acerque una tormenta.", nivel: 0 } : componer(ciudades(s), e.lugares, 2));
+  return (s) => (viejo ? { titulo: "Avisos activados", texto: "Recibirás un aviso cuando se acerque una tormenta.", nivel: 0 } : componer(ciudades(s), e.lugares));
 }
 
 async function cuerpoJson(req, max = 4000) {
@@ -184,6 +194,82 @@ async function reportar(req, env) {
   await env.REPORTES.prepare("INSERT OR REPLACE INTO reportes (bloque, lugar, quien, t, v, origen, z, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(Math.floor(ya / 900), d.lugar, d.yo, ya, d.v, d.origen === "aviso" ? "aviso" : "app", fresco && l.z ? JSON.stringify(l.z) : null, huella).run();
   return json({ ok: true, t: ya, gente: (await contar(env))[d.lugar] });
+}
+// parte del dia a la que pertenece una observacion: de 07:00 a 20:00, o la noche que empezo a las 20:00. bit: la hora dentro de esa parte
+export function parteDe(t) {
+  const h = new Date((t - 18000) * 1000).getUTCHours(), dia = fechaEC(h < 7 ? t - 86400 : t);
+  return h >= 7 && h < 20 ? { dia, parte: "d", bit: 1 << (h - 7) } : { dia, parte: "n", bit: 1 << (h >= 20 ? h - 20 : h + 4) };
+}
+// "¿Llovió hoy?": un toque dentro de la app, en las ciudades sin estacion. Desde las 18:00 hasta la medianoche
+async function llovio(req, env) {
+  const d = await cuerpoJson(req, 300), ya = Math.floor(Date.now() / 1000), h = new Date((ya - 18000) * 1000).getUTCHours();
+  if (!TIPOS_LUGAR.has(d.lugar) || ![0, 1, 2].includes(d.v) || !/^[\w-]{12,40}$/.test(d.yo || "")) return json({ error: "datos no válidos" }, 400);
+  if (h < 18) return json({ error: "se responde desde las 18:00" }, 400);
+  const ip = await huellaIp(req, env), u = await env.REPORTES.prepare("SELECT COUNT(DISTINCT CASE WHEN quien = ?1 THEN lugar END) yo, COUNT(DISTINCT CASE WHEN ip = ?2 THEN quien END) red FROM dias WHERE dia = ?3").bind(d.yo, ip, fechaEC(ya)).first();
+  if (u.yo >= 3 || u.red >= 60) return json({ error: "ya hay varias respuestas desde aquí" }, 429);
+  await env.REPORTES.prepare("INSERT OR REPLACE INTO dias (dia, lugar, quien, v, t, ip) VALUES (?, ?, ?, ?, ?, ?)").bind(fechaEC(ya), d.lugar, d.yo, d.v, ya, ip).run();
+  return json({ ok: true });
+}
+// Marcador: en cuantas ocasiones acerto cada fuente. Solo cuentan las partes del dia en que estan las tres, para que sea parejo
+export function contarMarcador(filas) {
+  const g = {}, F = ["app", "openmeteo", "yr"], r = Object.fromEntries(F.map((f) => [f, { bien: 0, brier: 0 }]));
+  for (const x of filas) (g[`${x.dia}|${x.parte}|${x.lugar}`] ||= { ll: x.ll })[x.fuente] = x;
+  const l = Object.entries(g).filter(([, x]) => F.every((f) => x[f]) && x.app.p != null && x.openmeteo.p != null);
+  for (const [, x] of l) for (const f of F) { const dice = f === "yr" ? x[f].mm >= 1 : x[f].p >= 50; r[f].bien += dice === !!x.ll; r[f].brier += f === "yr" ? 0 : (x[f].p / 100 - (x.ll ? 1 : 0)) ** 2; }
+  return { casos: l.length, dias: new Set(l.map(([k]) => k.slice(0, 10))).size, llovio: l.filter(([, x]) => x.ll).length, desde: l.map(([k]) => k.slice(0, 10)).sort()[0] || null,
+    fuentes: Object.fromEntries(F.map((f) => [f, { bien: r[f].bien, brier: f === "yr" || !l.length ? null : Math.round((r[f].brier / l.length) * 1000) / 1000 }])) };
+}
+// solo cuentan las partes observadas ocho horas o mas, haya llovido o no: contar las demas solo cuando llovio favoreceria a quien anuncia
+// lluvia siempre. En las ciudades sin estacion vale lo que digan dos personas o mas
+async function verMarcador(env) {
+  const hoy = fechaEC(Date.now() / 1000);
+  const q = await env.REPORTES.prepare(`SELECT m.dia, m.parte, m.lugar, m.fuente, m.p, m.mm, COALESCE(o.moja > 0, g.si * 2 > g.n) ll FROM marcador m LEFT JOIN observado o ON o.dia = m.dia AND o.parte = m.parte AND o.lugar = m.lugar AND o.n >= 8
+    LEFT JOIN (SELECT dia, lugar, COUNT(*) n, SUM(v > 0) si FROM dias GROUP BY dia, lugar) g ON o.dia IS NULL AND m.parte = 'd' AND g.dia = m.dia AND g.lugar = m.lugar AND g.n >= 2
+    WHERE m.dia > date('now', '-120 days') AND m.dia < ? AND (o.dia IS NOT NULL OR g.dia IS NOT NULL)`).bind(hoy).all();
+  return contarMarcador(q.results);
+}
+// Repaso de cada mañana: el codigo cuenta lo que paso ayer y decide el estado; la IA lo comenta al dueño en palabras simples, sin cifras
+const FUENTE = { bandas: "bandas infrarrojas del satélite", inamhi: "advertencias del INAMHI", aeropuertos: "aeropuertos", pronostico: "pronóstico de los modelos", marcador: "marcador", calibrar: "ajuste semanal", huaquillas: "estación de Huaquillas", portovelo: "estación de Portovelo" };
+export function contarAyer({ cuenta, horas, marca }) {
+  const c = (k) => cuenta[k] || 0, ll = horas.filter((x) => x.v > 0), fu = horas.filter((x) => x.v === 2), av = horas.filter((x) => x.av);
+  return {
+    revisiones: c("revision"), revisiones_esperadas: 144, avisos_de_tormenta: c("aviso:tormenta"), avisos_en_total: Object.entries(cuenta).reduce((s, [k, n]) => s + (/^aviso:(?!error|abierto)/.test(k) ? n : 0), 0), avisos_que_fallaron: c("aviso:error"),
+    horas_observadas: horas.length, horas_con_lluvia: ll.length, horas_con_lluvia_avisadas: ll.filter((x) => x.av).length, horas_con_lluvia_fuerte: fu.length, horas_con_lluvia_fuerte_avisadas: fu.filter((x) => x.av).length, horas_avisadas_sin_lluvia: av.filter((x) => !x.v).length,
+    pronosticos_comparados: marca.casos, aciertos_app: marca.fuentes.app.bien, aciertos_open_meteo: marca.fuentes.openmeteo.bien, aciertos_yr: marca.fuentes.yr.bien,
+    fuentes_con_fallas: Object.entries(cuenta).filter(([k, n]) => k.startsWith("falla:") && n >= 3).map(([k, n]) => ({ fuente: FUENTE[k.slice(6)] || k.slice(6), veces: n })).sort((a, b) => b.veces - a.veces).slice(0, 4),
+  };
+}
+// las cifras las escribe el codigo; el comentario de la IA solo se muestra si no trae ningun numero
+export function textoRepaso(d) {
+  const caidas = d.fuentes_con_fallas.filter((x) => x.veces >= 20).map((x) => x.fuente), graves = [d.revisiones < 100 && "hubo menos revisiones de las esperadas y pudo pasar una tormenta sin aviso", d.horas_con_lluvia_fuerte - d.horas_con_lluvia_fuerte_avisadas >= 2 && "llovió fuerte varias horas sin que hubiera aviso"].filter(Boolean);
+  const leves = [caidas.length && `no respondió muchas veces: ${caidas.join(", ")}; la app siguió con las demás fuentes`, d.avisos_que_fallaron > 3 && "algunos avisos no llegaron a los celulares", d.horas_avisadas_sin_lluvia >= 6 && d.horas_avisadas_sin_lluvia > 2 * d.horas_con_lluvia_avisadas && "hubo muchas más horas con aviso y sin lluvia que con aviso y lluvia"].filter(Boolean);
+  const l = [`Hubo ${d.revisiones} de ${d.revisiones_esperadas} revisiones y salieron ${d.avisos_de_tormenta} avisos de tormenta.`];
+  if (d.horas_observadas) l.push(d.horas_con_lluvia ? `En las ciudades con estación llovió ${d.horas_con_lluvia} de ${d.horas_observadas} horas observadas; en ${d.horas_con_lluvia_avisadas} había aviso.${d.horas_con_lluvia_fuerte ? ` Con lluvia fuerte hubo ${d.horas_con_lluvia_fuerte}, y en ${d.horas_con_lluvia_fuerte_avisadas} había aviso.` : ""}${d.horas_avisadas_sin_lluvia ? ` En ${d.horas_avisadas_sin_lluvia} horas había aviso y no llovió.` : ""}` : `En las ciudades con estación no llovió en las ${d.horas_observadas} horas observadas${d.horas_avisadas_sin_lluvia ? `; en ${d.horas_avisadas_sin_lluvia} había aviso` : ""}.`);
+  if (d.pronosticos_comparados) l.push(`El pronóstico acertó ${d.aciertos_app} de ${d.pronosticos_comparados}; Open-Meteo, ${d.aciertos_open_meteo}, y yr.no, ${d.aciertos_yr}.`);
+  if (d.fuentes_con_fallas.length) l.push(`No respondieron algunas veces: ${d.fuentes_con_fallas.map((x) => `${x.fuente} (${x.veces})`).join(", ")}.`);
+  return { estado: graves.length ? "mal" : leves.length ? "vigilar" : "bien", motivos: [...graves, ...leves], texto: l.join(" ") };
+}
+export const repasoValido = (r) => typeof r?.texto === "string" && r.texto.length > 30 && r.texto.length < 500 && !/\d/.test(r.texto);
+async function repasar(env) {
+  const n = diaEC() - 1, dia = fechaEC(n * 86400 + 18000 + 43200), ini = n * 86400 + 18000, q = (s, ...v) => env.REPORTES.prepare(s).bind(...v);
+  if (await q("SELECT 1 x FROM repasos WHERE dia = ?", dia).first()) return;
+  if (!(await q("SELECT 1 x FROM conteo WHERE clave = 'revision' AND dia < ?", n).first())) return; // el dia en que empezo la cuenta esta incompleto
+  const [cuenta, horas, marca] = (await env.REPORTES.batch([
+    q("SELECT clave, n FROM conteo WHERE dia = ? AND (clave = 'revision' OR clave LIKE 'falla:%' OR clave LIKE 'aviso:%')", n),
+    q("SELECT lugar, t / 3600 h, MAX(v) v, MAX(json_extract(z, '$.av')) av FROM reportes WHERE origen = 'aeropuerto' AND t >= ? AND t < ? GROUP BY lugar, t / 3600", ini, ini + 86400),
+    q("SELECT m.dia, m.parte, m.lugar, m.fuente, m.p, m.mm, o.moja > 0 ll FROM marcador m JOIN observado o USING (dia, parte, lugar) WHERE m.dia = ? AND o.n >= 8", dia),
+  ])).map((x) => x.results);
+  const d = contarAyer({ cuenta: Object.fromEntries(cuenta.map((x) => [x.clave, x.n])), horas, marca: contarMarcador(marca) }), fijo = textoRepaso(d);
+  let r = null;
+  if (env.AI) try {
+    const antes = await q("SELECT dia, d FROM repasos WHERE dia < ? ORDER BY dia DESC LIMIT 6", dia).all();
+    const x = await env.AI.run(MODELO, { max_tokens: 1500, temperature: 0.2, reasoning_effort: "medium", messages: [
+      { role: "system", content: "Cada mañana comentas a su dueño, que no es técnico, cómo funcionó ayer una app de avisos de tormenta de El Oro, Ecuador. Las cifras ya se le muestran aparte. Recibes el estado de ayer con sus motivos y los de días anteriores. Escribe una o dos oraciones cortas, sin ningún número: qué significan los motivos de ayer para quien usa la app y, solo si el mismo motivo ya salió en días anteriores, que se está repitiendo y conviene revisarlo. Si no hay motivos, di que funcionó con normalidad. No agregues causas, soluciones ni problemas que no estén en los motivos. Tono profesional, sin saludos." },
+      { role: "user", content: JSON.stringify({ ayer: { estado: fijo.estado, motivos: fijo.motivos }, dias_anteriores: antes.results.map((x) => { const y = JSON.parse(x.d); return { dia: x.dia, estado: y.estado, motivos: y.motivos }; }) }) }], response_format: { type: "json_schema", json_schema: { name: "repaso", strict: true, schema: { type: "object", additionalProperties: false, required: ["texto"], properties: { texto: { type: "string" } } } } } });
+    await sumar(env, [["ia:neuronas", x.usage?.neurons || ((x.usage?.prompt_tokens || 0) * 31818 + (x.usage?.completion_tokens || 0) * 68182) / 1e6]]);
+    const t = x.choices?.[0]?.message?.content ?? x.response; r = typeof t === "string" ? JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)) : t;
+  } catch (e) { console.error("repaso", e); }
+  await q("INSERT OR REPLACE INTO repasos (dia, d) VALUES (?, ?)", dia, JSON.stringify({ ...fijo, comentario: repasoValido(r) ? r.texto.trim() : null, datos: d })).run();
 }
 // ultima respuesta de cada persona en los ultimos 40 minutos
 async function contar(env) {
@@ -260,7 +346,7 @@ async function panel(req, env) {
   // las entradas del propio dueño, hechas antes de tener el panel, no cuentan
   const propio = req.headers.get("X-Dispositivo") || "";
   if (ID.test(propio)) await q("DELETE FROM visitas WHERE quien = ?", propio).run();
-  const [dias, sumas, todos, nuevos, equipos, curiosos, notas, prom, coment, cont, horas, rep, dec, inun] = (await env.REPORTES.batch([
+  const [dias, sumas, todos, nuevos, equipos, curiosos, notas, prom, coment, cont, horas, rep, dec, inun, repasos, llovieron] = (await env.REPORTES.batch([
     q(`SELECT dia, COUNT(*) n, SUM(veces) v FROM visitas WHERE dia > ? AND ${REAL} GROUP BY dia`, hoy - 14),
     q(`SELECT COUNT(DISTINCT CASE WHEN dia = ?1 THEN quien END) hoy, COUNT(DISTINCT CASE WHEN dia > ?1 - 7 THEN quien END) semana, COUNT(DISTINCT quien) mes FROM visitas WHERE dia > ?1 - 30 AND ${REAL}`, hoy),
     q(`SELECT COUNT(DISTINCT quien) n FROM visitas WHERE ${REAL}`),
@@ -275,6 +361,8 @@ async function panel(req, env) {
     q("SELECT COUNT(*) n, COUNT(DISTINCT quien) g, SUM(v > 0) si FROM reportes WHERE t > ? AND origen != 'aeropuerto'", ya - 7 * 86400),
     q("SELECT t, lugar, d FROM decisiones ORDER BY t DESC LIMIT 12"),
     q("SELECT id, calle, t, h, estado, seguro, privado, nota, foto IS NOT NULL con FROM calles WHERE t > ? AND estado IN (0, 1, 5) ORDER BY t DESC LIMIT 40", ya - 86400),
+    q("SELECT dia, d FROM repasos ORDER BY dia DESC LIMIT 7"),
+    q("SELECT COUNT(*) n, COUNT(DISTINCT quien) g FROM dias WHERE t > ?", ya - 7 * 86400),
   ])).map((x) => x.results);
   const subs = [];
   let cursor;
@@ -282,8 +370,9 @@ async function panel(req, env) {
   // las ciudades salen de los celulares con avisos activos: es lo que cada persona eligio
   const viven = {}, siguen = {};
   for (const s of subs) { const l = s.lugares || [], c = s.casa || l[0]; if (c) viven[c] = (viven[c] || 0) + 1; for (const k of l) siguen[k] = (siguen[k] || 0) + 1; }
-  const e = await env.DATOS.get("estado", "json");
+  const [e, marcador] = await Promise.all([env.DATOS.get("estado", "json"), verMarcador(env)]);
   return json({
+    marcador, repasos: repasos.map((x) => ({ dia: x.dia, ...JSON.parse(x.d) })), llovieron: llovieron[0], calibrado: e?.calibrado,
     hoy, dias, personas: { ...sumas[0], total: todos[0].n, nuevasHoy: nuevos[0].hoy || 0, nuevasSemana: nuevos[0].semana || 0, soloMiraron: curiosos[0].n }, equipos,
     nota: { ...prom[0], por: Object.fromEntries(notas.map((x) => [x.estrellas, x.n])), comentarios: coment },
     avisos: { activos: subs.length, viven, siguen }, conteo: Object.fromEntries(cont.map((x) => [x.clave, x])), horas: Object.fromEntries(horas.map((x) => [x.clave.slice(5), x.n])),
@@ -525,7 +614,7 @@ export function contexto(e, k, ya, calles, T = temas("")) {
     r.push(`Temperatura ahora ${cm(p.temp, 0)} °C, sensación ${cm(p.sens, 0)} °C, humedad ${p.hum} %, viento ${cm(p.viento, 0)} km/h.`);
     for (let i = i0; i < Math.min(i0 + 34, p.horas.length); i++) seg.push(`${i === i0 || i % 24 === 0 ? `[${en(new Date(Date.parse(p.desde.slice(0, 10)) + i * 36e5).toISOString().slice(0, 10))}] ` : ""}${h2(i)} ${cuan(p.prob[i])} ${p.prob[i]}% ${cm(p.horas[i])}mm ${cm(p.temps[i], 0)}°`);
     if (T.has("clima")) r.push(`Pronóstico por horas (hora, probabilidad de lluvia, lluvia, temperatura): ${seg.join("; ")}.`);
-    r.push(`Por día: ${p.dias.filter((d) => d.fecha >= hoy).map((d) => { const b = Math.round((Date.parse(d.fecha) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = p.ventanas.filter((x) => x.ini < b + 24 && x.fin > b).map((x) => `${h2(Math.max(x.ini, b))} a ${x.fin >= b + 24 ? "24:00" : h2(x.fin)}`); if (d.fecha === hoy) { const f = p.horas.slice(i0, b + 24), v2 = v.filter((x) => x.slice(-5) > a.slice(11, 16)); const mx = Math.max(0, ...p.prob.slice(i0, b + 24)); return `hoy día completo, con lo que ya cayó: ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C (para comparar días); en lo que queda de hoy: lluvia ${cuan(mx)}, hasta ${mx}%, ${cm(f.reduce((x, y) => x + y, 0))} mm${v2.length ? `, lluvia probable de ${v2.join(" y ")}` : ", sin horas de lluvia probable"}`; } return `${en(d.fecha)}: lluvia ${cuan(d.prob)}, ${d.prob}%, ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C${v.length ? `, lluvia probable de ${v.join(" y ")}` : ""}`; }).join("; ")}.`);
+    r.push(`Por día: ${p.dias.filter((d) => d.fecha >= hoy).map((d) => { const b = Math.round((Date.parse(d.fecha) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = p.ventanas.filter((x) => x.ini < b + 24 && x.fin > b).map((x) => `${h2(Math.max(x.ini, b))} a ${x.fin >= b + 24 ? "24:00" : h2(x.fin)}`); if (d.fecha === hoy) { const f = p.horas.slice(i0, b + 24), v2 = v.filter((x) => x.slice(-5) > a.slice(11, 16)); const mx = Math.max(0, ...p.prob.slice(i0, b + 24)); return `hoy día completo, con lo que ya cayó: ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C (para comparar días); en lo que queda de hoy: lluvia ${cuan(mx)}, hasta ${mx}%, ${cm(f.reduce((x, y) => x + y, 0))} mm${v2.length ? `, lluvia probable de ${v2.join(" y ")}` : ", sin horas de lluvia probable"}`; } return `${en(d.fecha)}: lluvia ${cuan(d.prob)} de día (07:00 a 20:00), ${d.prob}%${d.noche == null ? "" : `, y ${cuan(d.noche)} de noche (20:00 a 07:00), ${d.noche}%`}, ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C${v.length ? `, lluvia probable de ${v.join(" y ")}` : ""}`; }).join("; ")}.`);
   }
   const i = e.inamhi?.[k]; if (i && Date.parse(i.fin) > ya && (tiempo || T.has("agua"))) r.push(`Advertencia del INAMHI: ${i.evento}, nivel ${i.grado}, hasta el ${diaLargo(enEC(i.fin).slice(0, 10))} a las ${aLas(i.fin)}.`);
   if (k !== "machala") { r.push("La app no tiene datos de clases, cortes de luz, mareas ni calles inundadas en esta ciudad: solo en Machala."); return r; }
@@ -637,6 +726,7 @@ async function rutas(req, env, ctx) {
       return json(p && (l[p.lugar] || 0) < p.t ? { ...l, _: p } : l);
     }
     if (r === "/api/gente") return json(await contar(env), 200, { "Cache-Control": "public, max-age=20" });
+    if (r === "/api/marcador") return json(await verMarcador(env), 200, { "Cache-Control": "public, max-age=1800" });
     if (r === "/api/historial") return json(await historial(env), 200, { "Cache-Control": "public, max-age=300" });
     const jo = r.match(/^\/api\/jornada\/(\d{4}-\d\d-\d\d)$/);
     if (jo) { const x = await env.REPORTES.prepare("SELECT d FROM jornadas WHERE dia = ?").bind(jo[1]).first(); return x ? new Response(x.d, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } }) : json({ error: "no existe" }, 404); }
@@ -669,11 +759,24 @@ async function rutas(req, env, ctx) {
       const q = await env.REPORTES.prepare("SELECT t, lugar, quien, v, origen, z, ip FROM reportes WHERE t > ? ORDER BY t DESC LIMIT 6000").bind(Math.floor(Date.now() / 1000) - 200 * 86400).all();
       return json(q.results);
     }
+    if (r.endsWith("/verdad")) { // lo anunciado y lo observado, para que la app se ajuste sola
+      const q = await env.REPORTES.prepare("SELECT m.dia, m.parte, m.lugar, m.fuente, m.p, o.moja, o.n, c.d FROM marcador m JOIN observado o USING (dia, parte, lugar) LEFT JOIN conjunto c USING (dia, parte, lugar) WHERE m.fuente = 'base' AND m.dia < ? ORDER BY m.dia DESC LIMIT 4000").bind(fechaEC(Date.now() / 1000 - 86400)).all();
+      return json(q.results.map(({ d, ...x }) => ({ ...x, conjunto: d ? JSON.parse(d) : null })));
+    }
     if (req.method !== "POST") return json({ error: "metodo" }, 405);
     if (r.endsWith("/observar")) {
-      const d = await cuerpoJson(req, 4e3), p = env.REPORTES.prepare("INSERT OR IGNORE INTO reportes (bloque, lugar, quien, t, v, origen, z) VALUES (?, ?, 'aeropuerto', ?, ?, 'aeropuerto', ?)");
-      const l = d.filter((x) => TIPOS_LUGAR.has(x.lugar) && Number.isInteger(x.t) && [0, 1, 2].includes(x.v)).slice(0, 5);
-      if (l.length) await env.REPORTES.batch(l.map((x) => p.bind(Math.floor(x.t / 900), x.lugar, x.t, x.v, JSON.stringify(x.z))));
+      const d = await cuerpoJson(req, 8e3), l = d.filter((x) => TIPOS_LUGAR.has(x.lugar) && Number.isInteger(x.t) && [0, 1, 2].includes(x.v) && ["aeropuerto", "inamhi"].includes(x.quien)).slice(0, 8);
+      // la estacion mide cada cinco minutos: para aprender basta una lectura por hora, como en los aeropuertos
+      if (l.length) await env.REPORTES.batch(l.flatMap((x) => { const { dia, parte, bit } = parteDe(x.t); return [
+        env.REPORTES.prepare("INSERT OR IGNORE INTO reportes (bloque, lugar, quien, t, v, origen, z) VALUES (?, ?, ?, ?, ?, 'aeropuerto', ?)").bind(x.quien === "inamhi" ? Math.floor(x.t / 3600) * 4 : Math.floor(x.t / 900), x.lugar, x.quien, x.t, x.v, JSON.stringify(x.z)),
+        env.REPORTES.prepare("INSERT INTO observado (dia, parte, lugar, horas, moja, fuerte, n) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1) ON CONFLICT DO UPDATE SET n = n + ((horas & ?4) = 0), horas = horas | ?4, moja = moja | ?5, fuerte = fuerte | ?6").bind(dia, parte, x.lugar, bit, x.v ? bit : 0, x.v === 2 ? bit : 0)]; }));
+      return json({ ok: true });
+    }
+    if (r.endsWith("/marcar")) {
+      const d = await cuerpoJson(req, 4e4), db = env.REPORTES;
+      if (!/^\d{4}-\d\d-\d\d$/.test(d.dia) || !["d", "n"].includes(d.parte)) return json({ error: "datos no válidos" }, 400);
+      await db.batch([db.prepare("INSERT OR IGNORE INTO marcador (dia, parte, lugar, fuente, p, mm) SELECT ?1, ?2, json_extract(value, '$.lugar'), json_extract(value, '$.fuente'), json_extract(value, '$.p'), json_extract(value, '$.mm') FROM json_each(?3)").bind(d.dia, d.parte, JSON.stringify(d.filas)),
+        db.prepare("INSERT OR IGNORE INTO conjunto (dia, parte, lugar, d) SELECT ?1, ?2, key, value FROM json_each(?3)").bind(d.dia, d.parte, JSON.stringify(Object.fromEntries(Object.entries(d.conjunto || {}).map(([k, v]) => [k, JSON.stringify(v)]))))]);
       return json({ ok: true });
     }
     if (r.endsWith("/pensar")) return pensar(req, env);
@@ -698,12 +801,14 @@ async function rutas(req, env, ctx) {
       if (nuevas.length) await env.REPORTES.batch(nuevas.map(([k, x]) => env.REPORTES.prepare("INSERT OR REPLACE INTO decisiones (t, lugar, d) VALUES (?, ?, ?)")
         .bind(Math.floor(Date.parse(x.hora) / 1000), k, JSON.stringify({ decision: x.decision, causa: x.causa, confianza: x.confianza, texto: x.texto, analisis: x.analisis, n: x.n, si: x.si })))).catch((e) => console.error(e));
       await guardarHistorial(env, d.estado.inundacion).catch((e) => console.error("historial", e));
+      // cuantas revisiones hubo y que fuentes no respondieron: lo usa el repaso de cada mañana
+      await sumar(env, [["revision", 1], ...(d.estado.fallas || []).slice(0, 8).map((x) => [`falla:${String(x).slice(0, 20)}`, 1])]).catch((e) => console.error(e));
       return json({ ok: true });
     }
     if (r.endsWith("/enviar")) {
       const d = await cuerpoJson(req, 4e4);
-      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, s.minimo || 2), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
-        fin: (s) => componerFin(ciudades(s), d.fin || {}, s.minimo || 2), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}),
+      const hacer = { tormenta: (s) => componer(ciudades(s), d.lugares, minimoDe(s)), rayo: (s) => componerRayo(ciudades(s), d.rayo || {}), pregunta: (s) => { const k = s.casa || ciudades(s)[0], p = d.pregunta?.[k]; return p ? { ...p, nivel: 0, lugar: k, pregunta: k } : null; },
+        fin: (s) => componerFin(ciudades(s), d.fin || {}, minimoDe(s)), resumen: (s) => componerResumen(ciudades(s), d.resumen), inamhi: (s) => componerInamhi(ciudades(s), d.inamhi || {}),
         inunda: (s) => { const a = ciudades(s).includes("machala") && d.inunda?.machala; return a ? { titulo: a.titulo, texto: a.texto, nivel: 2, lugar: "machala" } : null; },
         clases: (s) => comunicado(s, d.clases, s.clases), luz: (s) => comunicado(s, d.luz, s.luz),
         gente: (s, id) => { const l = ciudades(s).map((k) => d.gente?.[k]).filter((x) => x && !(ya[id]?.[x.lugar] > Date.now() / 1000 - 3600)); return l.length ? { titulo: l[0].titulo, texto: l.map((x, i) => (i ? `${x.titulo}. ` : "") + x.texto).join("\n"), nivel: 3, lugar: l[0].lugar } : null; } };
@@ -722,6 +827,7 @@ async function rutas(req, env, ctx) {
   }
   if (req.method === "POST") {
     if (r === "/api/reporte") return reportar(req, env);
+    if (r === "/api/llovio") return llovio(req, env);
     if (r === "/api/calle") return reportarCalle(req, env, ctx);
     if (r === "/api/preguntar") return preguntar(req, env);
     if (r === "/api/bajo") return yaBajo(req, env);
@@ -735,7 +841,7 @@ async function rutas(req, env, ctx) {
       if (!endpointValido(s?.endpoint) || s.endpoint.length > 1500 || !s.keys?.p256dh || !s.keys?.auth || !sigue.length) return json({ error: "datos no válidos" }, 400);
       if (deB64(s.keys.p256dh).length !== 65 || deB64(s.keys.auth).length !== 16) return json({ error: "datos no válidos" }, 400);
       const h = d.silencio, silencio = Array.isArray(h) && h.length === 2 && h.every((x) => Number.isInteger(x) && x >= 0 && x < 24) && h[0] !== h[1] ? h : null;
-      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, calles: d.calles !== false, clases: d.clases !== false, luz: d.luz !== false, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
+      const gustos = { lugares: sigue, minimo: d.minimo === 3 ? 3 : 2, resumen: !!d.resumen, rayo: d.rayo !== false, preguntas: d.preguntas !== false, calles: d.calles !== false, clases: d.clases !== false, luz: d.luz !== false, fin: d.fin === true, casa: LUGARES.includes(d.casa) ? d.casa : sigue[0], silencio };
       const id = await idDe(s.endpoint);
       const nuevo = !(await env.DATOS.get(id));
       await env.DATOS.put(id, JSON.stringify({ endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, ...gustos }), { metadata: gustos });
@@ -806,7 +912,7 @@ async function guardia(env, f, { estado, vence }) {
 export function saludar(claves, e, ya) {
   const ks = claves.filter((k) => NOMBRES[k]), a = enEC(ya), hoy = a.slice(0, 10), H = +a.slice(11, 13), son = { titulo: "Feliz año 2027", nivel: 0, lugar: "app", dura: 10800 };
   if (!e || !ks.length || ya - Date.parse(e.hora) > 45 * 6e4) return { ...son, texto: "Que este año la lluvia te encuentre siempre bajo techo." };
-  const c = componer(ks, e.lugares, 2);
+  const c = componer(ks, e.lugares);
   if (c.nivel) return { ...son, dura: 2400, texto: `Ahora: ${c.titulo[0].toLowerCase()}${c.titulo.slice(1)}.` };
   // primera hora con lluvia que cuenta (1 mm o mas) en lo que queda del dia
   const con = ks.map((k) => {
@@ -852,8 +958,10 @@ export default {
       const ya = Math.floor(Date.now() / 1000);
       await env.REPORTES.batch([env.REPORTES.prepare("UPDATE reportes SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM reportes WHERE t < ?").bind(ya - 210 * 86400),
         env.REPORTES.prepare("UPDATE calles SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM calles WHERE t < ?").bind(ya - 30 * 86400), env.REPORTES.prepare("DELETE FROM bajadas WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("DELETE FROM anuncios WHERE t < ?").bind(ya - 172800), env.REPORTES.prepare("UPDATE visitas SET ip = NULL WHERE dia < ? AND ip IS NOT NULL").bind(diaEC() - 1), env.REPORTES.prepare("UPDATE opiniones SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800),
-        env.REPORTES.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM conteo WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM consultas WHERE dia < ?").bind(diaEC() - 1), env.REPORTES.prepare("DELETE FROM decisiones WHERE t < ?").bind(ya - 210 * 86400)]).catch((e) => console.error(e));
+        env.REPORTES.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM conteo WHERE dia < ?").bind(diaEC() - 400), env.REPORTES.prepare("DELETE FROM consultas WHERE dia < ?").bind(diaEC() - 1), env.REPORTES.prepare("DELETE FROM decisiones WHERE t < ?").bind(ya - 210 * 86400),
+        env.REPORTES.prepare("UPDATE dias SET ip = NULL WHERE t < ? AND ip IS NOT NULL").bind(ya - 172800)]).catch((e) => console.error(e));
     }
+    if (f.getUTCHours() === 12 && f.getUTCMinutes() < 10) await repasar(env).catch((e) => console.error("repaso", e));
     const g = await arrancar(env, f).catch((e) => (console.error("github", e), {}));
     await guardia(env, f, g).catch((e) => console.error("guardia", e));
   },

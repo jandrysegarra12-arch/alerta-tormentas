@@ -1,7 +1,7 @@
 """Lluvia en este momento y en la proxima hora, con correccion automatica.
 
-1. Punto de partida: probabilidad segun el tope de la nube, los rayos y los modelos, ajustada con lo observado en los
-   aeropuertos de Santa Rosa y Cuenca.
+1. Punto de partida: probabilidad segun la nube (tres bandas del satelite), los rayos y los modelos, ajustada con lo
+   observado en seis aeropuertos de la zona.
 2. Correccion aprendida: cada respuesta de la gente y cada observacion de aeropuerto se guarda con lo que veia el
    satelite. Con ellas se corrige cada ciudad. Solo se usa si acierta mas que el punto de partida en dias que no vio.
 3. Correccion inmediata: las respuestas de los ultimos 40 minutos mueven la estimacion de ahora y se diluyen despues.
@@ -10,9 +10,20 @@ import json
 from collections import defaultdict
 
 import numpy as np
+from scipy import ndimage as ndi
+
+from satelite import KM_PX
 
 PESOS = (-0.869, 0.41, 0.845, -0.169, 0.413)  # constante, frio de la nube, rayos a 15 km, rayos a 30 km, modelos
+# Con las bandas de 8,4 y 12,3 micras se distingue la nube densa que llueve del velo alto que solo tapa el cielo, y la
+# forma de la nube alrededor agrega otro poco. 4 326 observaciones de seis aeropuertos (diciembre de 2025 a diciembre de
+# 2026). Al dejar fuera aeropuertos completos reconocio el 39 % de las horas con lluvia, contra 29 % sin estas bandas, con
+# parecida proporcion de avisos equivocados. En topes de menos de -68 grados las bandas no aportan y se apagan.
+# Mismo orden que rasgos_nube(): los cinco de arriba, bandas y forma en nube fria y en nube baja, y nube fria.
+PESOS_NUBE = (0.952, 0.049, 0.731, -0.001, 0.701, 1.563, 1.166, 1.181, 1.32, 0.247, -0.487, 0.566, -0.178, 0.218, 0.328, 0.574)
+ESCALA = np.array([2.0, 3.0, 6.0, 10.0, 10.0])
 LLUEVE = 0.4  # desde aqui se dice "lluvia probable"
+DURA_NUBE = 9.0  # pasos de 10 minutos en que el detalle de la nube va perdiendo peso
 MIN_EPISODIOS, MIN_DIAS = 25, 6
 TOPE_AJUSTE = 1.5
 _s = lambda z: 1 / (1 + np.exp(-np.clip(z, -30, 30)))
@@ -24,8 +35,31 @@ def rasgos(tope, r15, r30, pm):
     return np.array([1.0, np.clip(-(tope + 40) / 10, -3, 3), np.log1p(min(r15, 20)), np.log1p(min(r30, 40)), logit(min(max(pm, 0.01), 0.9))])
 
 
+def campos(t, b84, b123):
+    """Lo que dice la nube en cada punto, ademas de su temperatura: 8,4 y 12,3 micras contra 10,3; variacion en 18 km;
+    cuanto mas tibia es que la parte mas fria a 13 km; y que el promedio a 25 km. En grados C, nan fuera de la zona leida."""
+    f, c = np.nonzero(~np.isnan(b84 + b123))
+    q = np.s_[f.min():f.max() + 1, c.min():c.max() + 1]
+    px = lambda km: max(3, int(round(km / KM_PX)))
+    m, medio, cuad = ndi.uniform_filter(t, 3), ndi.uniform_filter(t, px(18)), ndi.uniform_filter(t * t, px(18))
+    r = np.full((5, *t.shape), np.nan, np.float32)
+    for i, x in enumerate((ndi.uniform_filter((b84 - t)[q], 3), ndi.uniform_filter((b123 - t)[q], 3), np.sqrt(np.maximum(cuad - medio ** 2, 0))[q],
+                           (m - ndi.minimum_filter(t, px(26)))[q], (m - ndi.uniform_filter(t, px(50)))[q])):
+        r[i][q] = x
+    return r
+
+
+def rasgos_nube(tope, r15, r30, pm, nube):
+    """nube: los cinco valores de campos() en ese punto."""
+    b = np.clip(np.asarray(nube, float) / ESCALA, -4, 4)
+    fria, sirve = 1 / (1 + np.exp((tope + 35) / 6)), 1 / (1 + np.exp((-68 - tope) / 2))
+    return np.concatenate([rasgos(tope, r15, r30, pm), b[:2] * fria * sirve, b[:2] * (1 - fria), b[2:] * fria, b[2:] * (1 - fria), [fria]])
+
+
 def partida(z):
-    """z = {tope, r15, r30, pm} como se guarda junto a cada respuesta."""
+    """z = {tope, r15, r30, pm, nube} como se guarda junto a cada respuesta. Los registros antiguos no tienen nube."""
+    if z.get("nube"):
+        return float(rasgos_nube(z["tope"], z["r15"], z["r30"], z["pm"], z["nube"]) @ np.array(PESOS_NUBE))
     return float(rasgos(z["tope"], z["r15"], z["r30"], z["pm"]) @ np.array(PESOS))
 
 
@@ -122,7 +156,8 @@ def recientes(filas, lugar, ahora, conf):
             ult[f["quien"]] = f
     empuje, gente = 0.0, [f for f in ult.values() if f["origen"] != "aeropuerto"]
     for f in ult.values():
-        w = 2.2 if f["origen"] == "aeropuerto" else 1.4 * conf[f["quien"]]
+        # el pluviometro del INAMHI esta en la ciudad y mide cada cinco minutos: pesa mas que el aeropuerto, que observa cada hora
+        w = 3.2 if f["quien"] == "inamhi" else 2.2 if f["origen"] == "aeropuerto" else 1.4 * conf[f["quien"]]
         empuje += (1 if f["v"] else -1) * w * np.exp(-(ahora - f["t"]) / 60 / 30)
     return float(np.clip(empuje, -4, 4)), dict(n=len(gente), si=sum(bool(f["v"]) for f in gente), fuerte=sum(f["v"] == 2 for f in gente))
 
@@ -139,6 +174,9 @@ def confirmada(filas, lugar, ahora, conf):
     return len(si) if len(fuerte) >= 5 and len(redes) >= 3 and len(fuerte) * 2 > len(ult) else 0
 
 
+REGLA = 1798693200  # 31 de diciembre de 2026: desde ese dia rige la regla actual de avisos, y solo ella se mide
+
+
 def aciertos(filas):
     """Cuantas veces avisaba la app cuando llovio, y cuantas llovio cuando avisaba. Un caso por ciudad y hora.
 
@@ -146,7 +184,7 @@ def aciertos(filas):
     g = defaultdict(list)
     for f in filas:
         z = json.loads(f["z"]) if f["z"] else {}
-        if "av" in z:
+        if "av" in z and f["t"] >= REGLA:
             g[f["lugar"], f["t"] // 3600].append((f["t"], bool(f["v"]), bool(z["av"])))
     r = dict(casos=len(g), llovio=0, avisaba=0, ambas=0, desde=min((min(l)[0] for l in g.values()), default=None))
     for l in g.values():
@@ -155,11 +193,17 @@ def aciertos(filas):
     return r
 
 
-def proxima_hora(topes, r15, r30, pms, corre=0.0, empuje=0.0):
-    """Probabilidad ahora y a 10, 20 ... 60 min. topes y pms: 7 valores."""
+def proxima_hora(topes, r15, r30, pms, corre=0.0, empuje=0.0, nube=None):
+    """Probabilidad ahora y a 10, 20 ... 60 min. topes y pms: 7 valores; nube: el detalle que se ve ahora sobre el lugar.
+
+    Tambien se probo con el detalle de la nube que vendria llegando segun el movimiento, y fallaba mas: con 185 imagenes del 28 al
+    30 de diciembre y 156 observaciones de aeropuertos, el error a 10-60 minutos fue 0,310; con el del lugar, 0,293."""
     p = []
     for i, (t, pm) in enumerate(zip(topes, pms)):
         baja = np.exp(-i / 3)  # rayos y respuestas dicen cada vez menos del futuro
-        x = rasgos(t, r15 * baja, r30 * baja, pm)
-        p.append(float(_s(x @ np.array(PESOS) + corre + empuje * baja)))
+        x = rasgos(t, r15 * baja, r30 * baja, pm) @ np.array(PESOS)
+        if nube is not None:
+            dura = np.exp(-i / DURA_NUBE)
+            x = dura * (rasgos_nube(t, r15 * baja, r30 * baja, pm, nube) @ np.array(PESOS_NUBE)) + (1 - dura) * x
+        p.append(float(_s(x + corre + empuje * baja)))
     return p

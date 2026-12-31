@@ -91,6 +91,34 @@ def aeropuertos(ahora):
     return salida
 
 
+# ---------- estaciones automaticas del INAMHI: lluvia cada cinco minutos ----------
+EST_INAMHI = {"huaquillas": ("M5135", -3.476, -80.231), "portovelo": ("M5136", -3.716, -79.619)}
+VECINAS = {"zaruma": ("portovelo", 3), "pinas": ("portovelo", 8)}  # sin estacion propia: se muestra la vecina, pero no cuenta como lluvia de la ciudad
+
+
+def estaciones_inamhi(ahora):
+    """{ciudad: ultima observacion}, con el mismo formato que la de los aeropuertos. La que no responde se omite."""
+    def una(x):
+        k, (cod, la, lo) = x
+        try:
+            d = json.loads(sat.pedir(f"https://servicios.inamhi.gob.ec/wp-json/inamhi/v1/tiempo-real/{la}/{lo}", intentos=1, espera=12))
+            e = next(q for q in d["stations"] if q["codigo"] == cod)
+            t, v = datetime.fromisoformat(e["observado_local"]).replace(tzinfo=EC), float(e["mm_h"] or 0)
+            if not 0 <= (ahora - t).total_seconds() <= 2400 or not 0 <= v < 400:
+                return k, None
+            n = 0 if v < 0.1 else 1 if v < 2.5 else 2 if v < 8 else 3
+            return k, dict(hora=t.astimezone(timezone.utc).isoformat(), texto=("Sin lluvia", "Lluvia débil", "Lluvia moderada", "Lluvia fuerte")[n], lluvia=n, mm=round(v, 1), fuente="INAMHI")
+        except Exception as x:
+            print("estacion de", k, "no disponible:", repr(x)[:90])
+            return k, None
+    with ThreadPoolExecutor(2) as ex:
+        r = {k: v for k, v in ex.map(una, EST_INAMHI.items()) if v}
+    for k, (de, km) in VECINAS.items():
+        if de in r:
+            r[k] = dict(r[de], de=de, km=km)
+    return r
+
+
 ESTACIONES = {"SERO": "Santa Rosa", "SECU": "Cuenca", "SPME": "Tumbes (Peru)", "SEGU": "Guayaquil"}
 
 
@@ -116,6 +144,8 @@ PESOS_HORA = (-3.921, 2.319, 0.703)
 # modelo habia anunciado el dia anterior. Pesan mas los que mas aciertan aqui (ECMWF, AIFS, UKMO y JMA).
 PESO_MODELO = {"ecmwf_ifs025": 3, "ecmwf_aifs025_single": 3, "ncep_aigfs025": 0, "ukmo_seamless": 2, "jma_seamless": 2}
 PESOS_DIA = {"costa": (-4.013, 2.338, 0.969), "sierra": (-4.875, 1.681, 2.33), "media": (-4.049, 2.521, 1.019)}
+# La noche (20:00 a 07:00) se ajusto aparte con 664 noches de Guayaquil y Manta, los aeropuertos que observan toda la noche.
+PESOS_NOCHE = (-4.145, 1.801, 1.203)
 ZONA = {"cuenca": "sierra", "pinas": "media", "portovelo": "media", "zaruma": "media", "ponce-enriquez": "media"}
 _s = lambda z: 1 / (1 + np.exp(-z))
 
@@ -132,16 +162,30 @@ def comparar(m):
     return np.nan_to_num(np.nanmedian(m, 0)), _s(a + b * votos + c * np.log1p(media * 4)), votos
 
 
-def dia(m, d, lugar=None):
-    """Resumen de un dia con los modelos que lo cubren completo. m: modelos en el orden de MODELOS x horas."""
-    x = m[:, d * 24:d * 24 + 24]
+CORRE = {"d": {}, "n": {}}  # correccion aprendida por ciudad (calibrar.py): la pone vigia.py en cada revision
+
+
+def _parte(m, ini, fin, pesos, corre=0.0):
+    """Probabilidad de que llueva entre dos horas, con los modelos que las cubren completas."""
+    x = m[:, ini:fin]
     hay = ~np.isnan(x).any(1)
-    x, w = x[hay], np.array([PESO_MODELO.get(k, 1) for k in MODELOS], float)[hay]
+    if x.shape[1] < fin - ini or not hay.any():
+        return None
+    w = np.array([PESO_MODELO.get(k, 1) for k in MODELOS], float)[hay]
     if not w.sum():
-        w = np.ones(len(x))
-    # la probabilidad se ajusto con las horas de 07:00 a 20:00, que son las que observa el aeropuerto
-    s, util = np.sort(x.sum(1)), x[:, 7:20].sum(1)
-    a, b, c = PESOS_DIA[ZONA.get(lugar, "costa")]
-    p = _s(a + b * np.average(util >= 1, weights=w) + c * np.log1p(np.average(util, weights=w)))
+        w = np.ones(int(hay.sum()))
+    q = x[hay].sum(1)
+    a, b, c = pesos
+    return int(round(100 * float(_s(a + b * np.average(q >= 1, weights=w) + c * np.log1p(np.average(q, weights=w)) + corre)) / 5) * 5)
+
+
+def dia(m, d, lugar=None):
+    """Resumen de un dia con los modelos que lo cubren completo. m: modelos en el orden de MODELOS x horas.
+
+    prob: de 07:00 a 20:00, las horas que observa el aeropuerto y con las que se ajusto. noche: de 20:00 a 07:00."""
+    x = m[:, d * 24:d * 24 + 24]
+    x = x[~np.isnan(x).any(1)]
+    s, i = np.sort(x.sum(1)), d * 24
     return dict(min=round(float(s[0]), 1), med=round(float(np.median(s)), 1), max=round(float(s[-1]), 1),
-                prob=int(round(100 * p / 5) * 5), si=int((x.sum(1) >= 1).sum()), de=len(x))
+                prob=_parte(m, i + 7, i + 20, PESOS_DIA[ZONA.get(lugar, "costa")], CORRE["d"].get(lugar, 0.0)), noche=_parte(m, i + 20, i + 31, PESOS_NOCHE, CORRE["n"].get(lugar, 0.0)),
+                si=int((x.sum(1) >= 1).sum()), de=len(x))

@@ -287,9 +287,11 @@ def evaluar(sts, t, rayos, lat, lon, edad=0, rayos_ok=True):
             if rayos_ok and n is None:
                 r.update(clase="exterior", nivel=2)
             # nivel de la parte de la nube que va a pasar por la ciudad en la hora siguiente
-            r["grado"] = nivel_de(paso(eta))
+            r["grado"] = nivel_de(paso(eta), r["rayos15"])
         elif d <= 120:
             r["nivel"] = 1
     if r["rayos30"] >= 3 and r["nivel"] < 3 and r["rayos15"]:
         r["nivel"] = 3
+    if r["nivel"] >= 2:
+        r.setdefault("grado", nivel_de(aqui, r["rayos15"]))  # rayos cerca sin una tormenta que venga hacia aqui
     return r

@@ -143,37 +143,78 @@ def _escala(v, bruto):
     return x * fs + fo
 
 
+def _ventana(f, lat, lon):
+    """Lee solo el rectangulo del disco que cubre esos puntos: (temperatura en K, malos, fila y columna de cada punto)."""
+    p = f["goes_imager_projection"].attrs
+    req = float(np.ravel(p["semi_major_axis"])[0])
+    rpol = float(np.ravel(p["semi_minor_axis"])[0])
+    hh = float(np.ravel(p["perspective_point_height"])[0]) + req
+    lon0 = np.radians(float(np.ravel(p["longitude_of_projection_origin"])[0]))
+    e2 = 1 - (rpol / req) ** 2
+    latc = np.arctan((rpol / req) ** 2 * np.tan(lat))
+    rc = rpol / np.sqrt(1 - e2 * np.cos(latc) ** 2)
+    sx = hh - rc * np.cos(latc) * np.cos(lon - lon0)
+    sy = -rc * np.cos(latc) * np.sin(lon - lon0)
+    sz = rc * np.sin(latc)
+    y = np.arctan(sz / sx)
+    x = np.arcsin(-sy / np.sqrt(sx ** 2 + sy ** 2 + sz ** 2))
+    vx, vy = f["x"], f["y"]
+    cx = (x - np.ravel(vx.attrs["add_offset"])[0]) / np.ravel(vx.attrs["scale_factor"])[0]
+    cy = (y - np.ravel(vy.attrs["add_offset"])[0]) / np.ravel(vy.attrs["scale_factor"])[0]
+    i0, i1 = int(cy.min()) - 2, int(cy.max()) + 3
+    j0, j1 = int(cx.min()) - 2, int(cx.max()) + 3
+    v = f["CMI"]
+    bruto = v[i0:i1, j0:j1]
+    t = _escala(v, bruto)
+    malo = bruto == np.ravel(v.attrs["_FillValue"])[0]
+    t[malo] = 300.0
+    return t, malo, cy - i0, cx - j0
+
+
 def leer_infrarrojo(clave, tam):
     """Temperatura de brillo (grados C): rejilla de analisis y rejilla fina para mostrar."""
-    arch = ArchivoRemoto(BUCKET + clave, tam)
-    with h5py.File(arch, "r") as f:
-        p = f["goes_imager_projection"].attrs
-        req = float(np.ravel(p["semi_major_axis"])[0])
-        rpol = float(np.ravel(p["semi_minor_axis"])[0])
-        hh = float(np.ravel(p["perspective_point_height"])[0]) + req
-        lon0 = np.radians(float(np.ravel(p["longitude_of_projection_origin"])[0]))
+    with h5py.File(ArchivoRemoto(BUCKET + clave, tam), "r") as f:
         lon, lat = np.meshgrid(*[np.radians(q) for q in _ejes(DETALLE)])
-        e2 = 1 - (rpol / req) ** 2
-        latc = np.arctan((rpol / req) ** 2 * np.tan(lat))
-        rc = rpol / np.sqrt(1 - e2 * np.cos(latc) ** 2)
-        sx = hh - rc * np.cos(latc) * np.cos(lon - lon0)
-        sy = -rc * np.cos(latc) * np.sin(lon - lon0)
-        sz = rc * np.sin(latc)
-        y = np.arctan(sz / sx)
-        x = np.arcsin(-sy / np.sqrt(sx ** 2 + sy ** 2 + sz ** 2))
-        vx, vy = f["x"], f["y"]
-        cx = (x - np.ravel(vx.attrs["add_offset"])[0]) / np.ravel(vx.attrs["scale_factor"])[0]
-        cy = (y - np.ravel(vy.attrs["add_offset"])[0]) / np.ravel(vy.attrs["scale_factor"])[0]
-        i0, i1 = int(cy.min()) - 2, int(cy.max()) + 3
-        j0, j1 = int(cx.min()) - 2, int(cx.max()) + 3
-        v = f["CMI"]
-        bruto = v[i0:i1, j0:j1]
-        t = _escala(v, bruto)
-        malo = bruto == np.ravel(v.attrs["_FillValue"])[0]
-        t[malo] = 300.0
-    fina = map_coordinates(t, [cy - i0, cx - j0], order=3, mode="nearest") - 273.15
+        t, malo, cy, cx = _ventana(f, lat, lon)
+    fina = map_coordinates(t, [cy, cx], order=3, mode="nearest") - 273.15
     t = fina.reshape(ALTO, DETALLE, ANCHO, DETALLE).mean((1, 3))
     return t.astype(np.float32), float(malo.mean()), fina.astype(np.float32)
+
+
+def leer_banda(ini, banda, caja):
+    """Otra banda de la misma imagen (empezo en `ini`), solo dentro de `caja` = (sur, oeste, norte, este).
+
+    Grados C en la rejilla de analisis, con nan fuera de la caja."""
+    todo = _listar(f"ABI-L2-CMIPF/{ini:%Y/%j/%H}/OR_ABI-L2-CMIPF-M6{banda}")
+    x = [q for q in todo if abs((q[0] - ini).total_seconds()) < 120]
+    if not x:
+        raise RuntimeError(f"la banda {banda} todavia no esta")
+    s, o, n, e = caja
+    c0, f1 = (int(round(float(v))) for v in a_pixel(s, o))
+    c1, f0 = (int(round(float(v))) for v in a_pixel(n, e))
+    f0, f1, c0, c1 = max(0, f0), min(ALTO, f1), max(0, c0), min(ANCHO, c1)
+    with h5py.File(ArchivoRemoto(BUCKET + x[0][1], x[0][2], 1 << 16), "r") as f:
+        lon, lat = np.meshgrid(np.radians(LONS[c0:c1]), np.radians(LATS[f0:f1]))
+        t, malo, cy, cx = _ventana(f, lat, lon)
+    if malo.mean() > 0.02:
+        raise RuntimeError(f"la banda {banda} llego incompleta")
+    r = np.full((ALTO, ANCHO), np.nan, np.float32)
+    r[f0:f1, c0:c1] = map_coordinates(t, [cy, cx], order=1, mode="nearest") - 273.15
+    return r
+
+
+BANDAS = ("C11", "C15")  # 8,4 y 12,3 micras
+CAJA = (-4.7, -81.3, -2.0, -78.0)  # las ciudades y lo que puede llegarles en una hora
+
+
+def leer_bandas(ini, caja=CAJA):
+    """Las dos bandas que ayudan a saber si la nube llueve, o None si alguna no esta: la app sigue sin ellas."""
+    try:
+        with ThreadPoolExecutor(2) as ex:
+            return list(ex.map(lambda b: leer_banda(ini, b, caja), BANDAS))
+    except Exception as e:
+        print("bandas no disponibles:", repr(e)[:120])
+        return None
 
 
 def leer_rayos(desde, hasta):

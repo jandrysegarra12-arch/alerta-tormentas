@@ -5,7 +5,7 @@ Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a 
 
 ## Cómo funciona
 1. `vigia/` (Python, GitHub Actions) lee cada 10 minutos la banda infrarroja 13 y los rayos (GLM) del satélite GOES-19.
-2. Detecta las tormentas (topes de nube de −52 °C o menos), mide su movimiento y estima llegada y duración para 9 ciudades.
+2. Detecta las tormentas (topes de nube de −52 °C o menos), mide su movimiento y estima llegada, duración y probabilidad de lluvia para 11 ciudades.
 3. `app/` (Cloudflare Workers) guarda el resultado, muestra el mapa, el pronóstico por horas y envía las notificaciones Web Push.
 4. El teléfono interpola las imágenes con el movimiento medido, proyecta la tormenta y crea el informe en video para compartir.
 
@@ -13,7 +13,8 @@ Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a 
 - **Satélite GOES-19**: nubes (infrarrojo) y rayos (GLM), cada 10 minutos.
 - **INAMHI**: advertencias oficiales vigentes por ciudad, desde su canal registrado en la OMM; también se envían como aviso.
 - **Aeropuertos de Santa Rosa (SERO) y Cuenca (SECU)**: lluvia y temperatura observadas en tierra.
-- **Reportes de la gente**: respuestas a "¿Está lloviendo?" desde la app o la notificación. Se pregunta una sola vez por tormenta, cuando está sobre la ciudad. Con el botón **Reportar lluvia** se puede informar en cualquier momento, una vez cada 15 minutos por persona.
+- **Estaciones del INAMHI en Huaquillas y Portovelo**: lluvia medida cada 5 minutos. La de Portovelo también sirve de referencia para Zaruma y Piñas, indicando la distancia. Machala, Pasaje, El Guabo y Arenillas no tienen una estación pública que informe al momento.
+- **Reportes de la gente**: respuestas a "¿Está lloviendo?" desde la app o la notificación. Se pregunta como mucho una vez al día, con una tormenta sobre la ciudad y si no hay una estación que ya lo diga. Con el botón **Reportar lluvia** se puede informar en cualquier momento, una vez cada 15 minutos por persona.
 - **10 modelos de pronóstico**: ECMWF, ECMWF AIFS, GFS, AIGFS, ICON, GEM, ARPEGE, UKMO, JMA y CMA, a través de Open-Meteo.
 
 ## Corrección automática
@@ -21,6 +22,13 @@ Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veí
 - **Al instante:** las respuestas de los últimos 40 minutos cambian la estimación de la ciudad y se diluyen después. Si varias personas dicen que no llueve y no hay rayos a 15 km, no se avisa como tormenta.
 - **A largo plazo:** con al menos 25 casos en 6 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
 - Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
+
+## La app se revisa sola
+- **Marcador** (`vigia/marcador.py`): antes de cada día (7:00 a 20:00) y de cada noche (20:00 a 7:00) se anota qué probabilidad daban esta app, Open-Meteo y yr.no. Después se compara con lo observado en los aeropuertos y las estaciones. Solo cuentan las partes observadas ocho horas o más, haya llovido o no; contar las demás solo cuando llovió favorecería a quien siempre anuncia lluvia. Se muestra en la app con 14 días y 40 casos como mínimo. AccuWeather y otras apps comerciales no permiten leer sus datos y no entran.
+- **¿Llovió hoy?** Desde las 18:00, en las ciudades sin estación, la app lo pregunta con un toque y sin notificación. Hacen falta dos personas para que cuente.
+- **Ajuste semanal** (`vigia/calibrar.py`): con 60 casos en 3 semanas como mínimo, corrige la probabilidad del día y de la noche solo si se equivoca menos al predecir semanas que no usó para aprender. Con datos sin error simulados, no se activó en ninguno de 20 intentos.
+- **Repaso diario:** a las 7:00 el servidor cuenta lo que pasó el día anterior (revisiones, lluvias con y sin aviso, avisos sin lluvia, fuentes caídas) y decide si funcionó bien. Una IA lo comenta en el panel del dueño, sin poder escribir cifras.
+- **212 pronósticos:** cada día se guardan los de seis modelos que se calculan muchas veces con pequeños cambios (ECMWF, AIFS, GEFS, ICON, GEM y UKMO). Todavía no cambian ningún número: el ajuste semanal dirá si ayudan.
 
 ## Aviso por reportes y aciertos
 - **Lluvia confirmada por personas:** si al menos cinco personas reportan lluvia fuerte en 40 minutos, desde tres redes distintas como mínimo y siendo mayoría, se avisa a quienes siguen esa ciudad aunque el satélite no detecte tormenta. Una vez cada 3 horas, nunca en horas de silencio ni a quien ya reportó, y no se acepta con cielo despejado.
@@ -78,18 +86,18 @@ Aparece en la pestaña Ahora solo con Machala elegida. Código en `vigia/comunic
 - Para contar entradas se usa un identificador al azar por dispositivo, sin nombre ni dirección IP (solo una huella diaria que se borra a los dos días).
 
 ## Precisión
-**Probabilidad de lluvia.** Se corrige con 1 014 horas observadas en el aeropuerto de Santa Rosa (octubre a diciembre de 2026). En
-validación cruzada, cuando indica 10 a 20 % llovió el 18 % de las horas; con 20 a 35 %, el 23 %. En otras ciudades se usa el mismo ajuste.
+**Probabilidad del día y de la noche.** Los modelos no valen lo mismo: pesan más los que más aciertan aquí (ECMWF, AIFS, UKMO y JMA). Los
+pesos salen de un año (diciembre de 2025 a diciembre de 2026) de seis aeropuertos comparado con lo que cada modelo anunció el día anterior,
+y se revisaron dejando fuera meses enteros: el error (Brier) bajó de 0,100 a 0,095 en la costa y de 0,169 a 0,160 en Cuenca. De día, en la
+costa, cuando dice 29, 50 y 69 % llovió el 28, 49 y 68 % de las veces; cuando Open-Meteo decía cerca de 93 %, llovió el 38 %. De noche se
+ajustó con 664 noches de Guayaquil y Manta (24, 44, 65 y 81 % anunciado; 25, 41, 60 y 90 % observado). **La noche no está comprobada en la
+sierra** ni hay aeropuerto en Machala: el marcador lo dirá.
 
-**Probabilidad del día.** Los modelos no valen lo mismo: pesan más los que más aciertan aquí (ECMWF, AIFS, UKMO y JMA). Los pesos salen de
-un año (diciembre de 2025 a diciembre de 2026) de seis aeropuertos comparado con lo que cada modelo anunció el día anterior, y se
-revisaron dejando fuera meses enteros: el error (Brier) bajó de 0,100 a 0,095 en la costa y de 0,169 a 0,160 en Cuenca. La mejora es
-modesta. Ningún aeropuerto está en Machala: Santa Rosa, el más cercano, quedó casi igual.
-
-**Lluvia ahora y en la próxima hora.** Parte de 643 observaciones de los aeropuertos de Santa Rosa y Cuenca (septiembre a diciembre de
-2026) comparadas con el satélite de esa hora. En validación cruzada distingue lluvia de no lluvia con un AUC de 0,80 en Santa Rosa y 0,73
-en Cuenca. Con nube de tormenta encima llovió en el 26 % de los casos; con rayos a menos de 15 km, en el 91 % (11 casos). Hay pocos
-casos con probabilidad mayor al 30 % y ahí tiende a exagerar: eso es lo que deben corregir los reportes.
+**Lluvia ahora y en la próxima hora.** Usa la temperatura de la nube, los rayos y las diferencias con otras dos bandas infrarrojas (8,4 y
+12,3 µm), que separan mejor las nubes que llueven de las que solo tapan. Se ajustó con 4 326 observaciones de seis aeropuertos en un año.
+Al predecir aeropuertos que no usó para aprender, distingue lluvia de no lluvia con un AUC de 0,86 (antes 0,83) y el error (Brier) baja de
+0,079 a 0,074. Con 40 % o más en la próxima hora, llovió el 73 % de las veces (antes 69 %) y así anticipó el 80 % de las lluvias (antes 69 %),
+en 772 lecturas.
 
 **Proyección a 60 minutos.** Una regresión estima cómo crece o se disipa cada nube, además de desplazarla. En 12 casos de noviembre y
 diciembre de 2026, con validación cruzada, el error dentro de las tormentas a 60 minutos bajó de 14,6 a 9,7 °C frente a solo desplazar
@@ -99,18 +107,33 @@ la imagen, y la coincidencia del área de tormenta subió de 0,50 a 0,62.
 cuando avisa una llegada en menos de 60 min acierta cerca del 70 % en toda la zona, con 5 a 10 min de error típico.
 Anticipa alrededor de la mitad de las llegadas; las demás se forman casi encima.
 
-**Tormenta o posible lluvia.** Solo se dice "Tormenta en" una ciudad si tiene encima la zona activa: rayos cerca o topes de −60 °C o menos. Si la cubre la parte exterior de la nube se dice "Posible lluvia", y si la zona activa va hacia ella, "Tormenta en camino" con la hora estimada. Niveles según el tope de la nube: débil (−52 °C), moderado (−58), fuerte (−65) y extremo (−73); los rayos a menos de 15 km lo suben.
+**Niveles.** Salen de la temperatura del tope de la nube: débil (−52 °C), moderada (−58), fuerte (−65) y extrema (−73). Los rayos a menos de
+15 km lo suben. En 5 940 observaciones de ocho aeropuertos, llovió con cada nivel encima:
 
-**Cuándo avisa.** Tormenta en camino, inicio o intensificación, cada 3 horas si sigue fuerte, final después de 30 minutos sin tormenta y rayo a 5 km o menos del centro de la ciudad (la posición del satélite tiene varios kilómetros de error). Con horas de silencio solo pasan las tormentas fuertes y las advertencias del INAMHI.
+| Nivel | Llovió | Con lluvia fuerte o truenos |
+|---|---|---|
+| Sin tormenta | 6 % | 1 % |
+| 1. Débil | 34 % | 3 % |
+| 2. Moderada | 36 % | 18 % |
+| 3. Fuerte | 59 % | 39 % |
+| 4. Extrema | 89 % | 57 % |
 
-Si una tormenta moderada está a más de 30 minutos, espera a verla en dos imágenes seguidas antes de avisar.
+Solo se dice "Tormenta en" una ciudad si tiene encima la zona activa. Si nada indica que moje, se dice "Nube de tormenta sobre" la ciudad, y
+si va a llover sin tormenta, "Lluvia probable".
 
-Al repetir 168 lecturas del 28 al 30 de diciembre de 2026 en las 11 ciudades, esta regla bajó los avisos de 106 a 89 y conservó los 10 de 12
-reportes de lluvia que ya tenían aviso. Los otros dos fueron lluvia débil de nubes bajas, que el satélite infrarrojo no distingue.
+**Cuándo avisa.** Un aviso por tormenta, cuando está por llegar o empieza, y solo si la lluvia es probable: 40 % en la próxima hora (35 % si es
+fuerte o extrema) o rayos a menos de 15 km. Sin tormenta a la vista, desde 60 % o si una estación mide lluvia fuerte. Se repite solo si se
+vuelve más fuerte o si la lluvia para media hora y vuelve. Una tormenta débil o moderada a más de 30 minutos espera a verse en dos imágenes
+seguidas. El final, el rayo cercano y la pregunta son opcionales. Con horas de silencio solo pasan las tormentas fuertes y las advertencias
+del INAMHI.
 
-**Probado y no usado.** La banda de vapor de agua (7,3 µm) ayuda a separar las nubes que llueven de las que no: en esas mismas lecturas los
-avisos vigentes sin lluvia habrían bajado de 7 a 3, de 15 observaciones. No se usa porque habría atrasado media hora el aviso de la lluvia
-más fuerte de Machala (28 de diciembre, 21:14, tres reportes). Hay que volver a medirlo con más lluvias reportadas.
+Al repetir 185 lecturas del 28 al 30 de diciembre de 2026 en las 11 ciudades, con las preferencias reales de los suscriptores, los avisos
+bajaron de 227 a 54. De los 15 reportes de lluvia de la gente, 13 tenían aviso con las dos reglas; los otros dos fueron lluvia débil de nubes
+bajas, que el satélite infrarrojo no distingue. La lluvia más fuerte de Machala (28 de diciembre, 21:14) se habría avisado a las 21:04, y a las
+21:14 a quien pidió solo las fuertes (antes, 21:34). Son tres días: hay que volver a medirlo con más lluvias.
+
+**Probado y no usado.** La banda de vapor de agua (7,3 µm) quitaba avisos sin lluvia, pero habría atrasado media hora el de esa lluvia de
+Machala. El pronóstico por horas del INAMHI solo cubre las ocho siguientes y no sirve para el día completo.
 
 **No reemplaza las alertas oficiales del INAMHI ni del ECU 911.**
 

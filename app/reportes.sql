@@ -54,3 +54,14 @@ CREATE TABLE IF NOT EXISTS consultas (dia INTEGER NOT NULL, quien TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS respuestas (k TEXT PRIMARY KEY, t INTEGER NOT NULL, r TEXT NOT NULL) WITHOUT ROWID;
 -- Lluvia por hora y mareas de cada dia, para el informe de inundacion.
 CREATE TABLE IF NOT EXISTS jornadas (dia TEXT PRIMARY KEY, d TEXT NOT NULL) WITHOUT ROWID;
+
+-- Marcador: lo que anuncio cada fuente antes de que empiece el dia (d, de 07:00 a 20:00) o la noche (n, de 20:00 a 07:00).
+CREATE TABLE IF NOT EXISTS marcador (dia TEXT NOT NULL, parte TEXT NOT NULL, lugar TEXT NOT NULL, fuente TEXT NOT NULL, p INTEGER, mm REAL, PRIMARY KEY (dia, parte, lugar, fuente)) WITHOUT ROWID;
+-- Lo que observaron los aeropuertos y las estaciones en esa parte. Cada bit es una hora: observada, con lluvia, con lluvia fuerte.
+CREATE TABLE IF NOT EXISTS observado (dia TEXT NOT NULL, parte TEXT NOT NULL, lugar TEXT NOT NULL, horas INTEGER NOT NULL, moja INTEGER NOT NULL, fuerte INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (dia, parte, lugar)) WITHOUT ROWID;
+-- Los 212 pronosticos de cada parte, por modelo: [% con lluvia, mm promedio, cuantos]. Sirven para probar si mejoran la probabilidad.
+CREATE TABLE IF NOT EXISTS conjunto (dia TEXT NOT NULL, parte TEXT NOT NULL, lugar TEXT NOT NULL, d TEXT NOT NULL, PRIMARY KEY (dia, parte, lugar)) WITHOUT ROWID;
+-- "¿Llovió hoy?": una respuesta por persona, ciudad y dia (0 no, 1 poco, 2 fuerte).
+CREATE TABLE IF NOT EXISTS dias (dia TEXT NOT NULL, lugar TEXT NOT NULL, quien TEXT NOT NULL, v INTEGER NOT NULL, t INTEGER NOT NULL, ip TEXT, PRIMARY KEY (dia, lugar, quien)) WITHOUT ROWID;
+-- Repaso que la app hace de si misma cada mañana, para el panel del dueño.
+CREATE TABLE IF NOT EXISTS repasos (dia TEXT PRIMARY KEY, d TEXT NOT NULL) WITHOUT ROWID;

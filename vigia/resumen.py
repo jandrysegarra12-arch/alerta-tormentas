@@ -25,6 +25,14 @@ def cantidad(mm):
     return "débil" if mm < 5 else "moderada" if mm < 15 else "fuerte" if mm < 35 else "muy fuerte"
 
 
+def chance(d, h):
+    """Probabilidad de lluvia de lo que falta: el dia va de 07:00 a 20:00 y la noche de 20:00 a 07:00."""
+    noche = f"{d['noche']} % en la noche" if d.get("noche") is not None else ""
+    if h >= 17:
+        return f"Probabilidad de lluvia: {noche}." if noche else ""
+    return f"Probabilidad de lluvia: {d['prob']} % durante el día{f' y {noche}' if noche else ''}."
+
+
 def lluvia(p, local):
     """(frase, tramos que faltan, mm que faltan) para lo que queda del dia."""
     tr, mm = [], 0.0
@@ -52,6 +60,9 @@ def datos(estado, ahora):
     if not f:
         return []
     r.append(f)
+    q = next((x for x in p.get("dias") or [] if x["fecha"] == hoy), None)
+    if q and q.get("prob") is not None:
+        r.append(chance(q, local.hour))
     inu = estado.get("inundacion") or {}
     d = next((x for x in inu.get("dias") or [] if x["fecha"] == hoy), None) if fresco(inu.get("h_riesgo"), 6) else None
     if d and d["nivel"] >= 1 and mm >= 1 and datetime.fromisoformat(d["fin"]) > ahora:
