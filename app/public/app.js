@@ -352,7 +352,9 @@ function clavesDe(e, p) {
   if (e.tipo === "viene" || (e.tipo === "aqui" && e.activa)) { const t = base + (e.tipo === "viene" ? e.eta : e.activa) * MIN; l.push(["Llega en", minutos(Math.max(5, Math.round((t - Date.now()) / MIN / 5) * 5)), `a las ${hhmm(de10(t))}`]); }
   else if (e.tipo === "aqui" && e.eta === 0) { const sin = e.brote || !e.dura; l.push(["Termina", sin ? "Sin definir" : hhmm(de10(base + (e.dura_min ? 120 : Math.max(e.dura, 20)) * MIN)), sin ? "todavía crece" : e.dura_min ? "o más tarde" : "aproximado"]); }
   if (o?.mm > 0 && !o.de && Date.now() - Date.parse(o.hora) < 40 * MIN) l.push(["Cae ahora", `${o.mm < 10 ? o.mm.toLocaleString("es-EC") : Math.round(o.mm)} mm`, `por hora, ${hhmm(o.hora)}`]);
-  if (mx != null) l.push(["Lluvia", `${mx} %`, "próxima hora"]);
+  // si ya llueve, un porcentaje se leeria como si faltara empezar
+  if (e.llueve) { if (l.at(-1)?.[0] !== "Cae ahora") l.push(["Lluvia", "Ahora", e.llueve.de === "gente" ? `según ${e.llueve.n} persona${e.llueve.n > 1 ? "s" : ""}` : e.llueve.de === "INAMHI" ? "según la estación" : "según el aeropuerto"]); }
+  else if (mx != null) l.push(["Lluvia", `${mx} %`, "próxima hora"]);
   if (e.tipo !== "nada" && e.rayos30) l.push(["Rayo", `${Math.max(1, Math.round(e.rayo_km))} km`, "más cercano"]);
   else if (e.tipo === "nada" && p?.ventanas) {
     const ya = horaPron(p), x = p.ventanas.find((q) => q.fin > ya), en = x && x.ini <= ya, fin = x && (x.fin % 24 ? dosCifras(x.fin) : "24:00");
@@ -417,7 +419,10 @@ function pintarHora() {
   if (!h) return;
   const base = Date.parse(estado.hora);
   $("frHora").textContent = e.frase60;
-  $("barHora").innerHTML = h.map(de5).map((p, i) => { const m = e.mm60[i]; return `<span class="${m >= 8 ? "f" : m >= 2.5 ? "m" : ""}"><div><i style="height:${p}%"></i></div><b>${p}%</b>${i ? hhmm(base + i * 10 * MIN) : "Ahora"}</span>`; }).join("");
+  // llueve segun alguien en la ciudad, pero el satelite no lo ve claro: esos porcentajes contradirian la lluvia
+  const sin = $("barHora").hidden = $("barHora").nextElementSibling.hidden = !!e.llueve && Math.max(...h) < 40;
+  if (sin) return;
+  $("barHora").innerHTML = h.map(de5).map((p, i) => { const m = e.mm60[i]; return `<span class="${m >= 8 ? "f" : m >= 2.5 ? "m" : ""}"><div><i style="height:${e.llueve && !i ? 100 : p}%"></i></div><b>${e.llueve && !i ? "Sí" : `${p}%`}</b>${i ? hhmm(base + i * 10 * MIN) : "Ahora"}</span>`; }).join("");
 }
 
 /* ---------- reportes de lluvia ---------- */

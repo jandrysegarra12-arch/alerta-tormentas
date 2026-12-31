@@ -218,12 +218,19 @@ def lluvia_ahora(k, la, lo, ahora, tope, r15, r30, futuras, pron, corre, empuje,
     return z, ajuste.proxima_hora(topes, r15, r30, pm, corre, empuje, nube), [float(mm_hora(t)) for t in topes]
 
 
-def frase_hora(p, ahora):
-    """Resumen de la proxima hora a partir de las 7 probabilidades. Solo da horas si el cambio es claro."""
+def frase_hora(p, ahora, ya=None):
+    """Resumen de la proxima hora a partir de las 7 probabilidades. Solo da horas si el cambio es claro.
+
+    ya: quien dice que en este momento llueve. Entonces no se habla de si puede llover, sino de cuanto seguiria."""
     p = [round(float(q), 2) for q in p]  # las mismas cifras que se muestran: 49,7 % se ve como 50 %
     U, mx = ajuste.LLUEVE, max(p)
     s, es = [q >= U for q in p], "probable" if mx >= 0.5 else "posible"  # con menos de 50 % no se dice "probable"
     en = lambda i: f"{(ahora + timedelta(minutes=10 * i)).astimezone(EC):%H:%M}"
+    if ya:
+        fin = next((i for i in range(1, 7) if not any(s[i:])), None)
+        sigue = ("El satélite no la detecta con claridad, pero vale más lo que se observa en la ciudad." if not any(s) else "Seguiría durante toda la hora." if fin is None
+                 else f"Terminaría cerca de las {en(fin)}." if p[-1] < U / 2 else f"Bajaría desde las {en(fin)}.")
+        return f"Ya llueve, {ya}. {sigue}"
     if not any(s):
         return "Lluvia poco probable en la próxima hora." if mx < U / 2 else "Puede llover en la próxima hora, aunque lo más probable es que no."
     if s[0]:
@@ -253,6 +260,8 @@ def rematar(e, n, o, gente, ahora):
         quien = (f"según {q['n']} persona{'s' if q['n'] > 1 else ''}" if q["de"] == "gente" else f"según la estación del INAMHI, {datetime.fromisoformat(q['hora']).astimezone(EC):%H:%M}" if q["de"] == "INAMHI"
                  else f"según el aeropuerto, {datetime.fromisoformat(q['hora']).astimezone(EC):%H:%M}")
         como = "Llueve fuerte" if q["fuerte"] else "Llueve"
+        if e.get("h60"):
+            e["frase60"] = frase_hora([x / 100 for x in e["h60"]], ahora, quien)
         if e["tipo"] == "nada":
             e.update(titulo=f"{como} en {n}", texto=f"Lluvia {quien}. Sin tormenta sobre la ciudad.")
         elif e.get("clase") == "exterior" and not (e["tipo"] == "aqui" and e.get("activa")):

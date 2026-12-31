@@ -19,6 +19,8 @@ for (f, x), g, o, r, p, ray in itertools.product(formas.items(), G, O, R, P, (0,
     if "poca probabilidad" in e["texto"] and "Antes, poca" not in e["texto"] and pm >= 40: falla("dice poca probabilidad con 40 o mas", *caso)
     if "Antes, poca" in e["texto"] and p[0] >= 40 or "Antes, lluvia probable" in e["texto"] and p[0] < 50: falla("antes de la zona activa", p[0], *caso)
     if e["llueve"] and ("osible lluvia" in t + e["texto"] or "probable" in t + e["texto"] or "poca probabilidad" in t + e["texto"] or "uede estar lloviendo" in e["texto"]): falla("ya llueve y habla de probabilidad", *caso)
+    if e["llueve"] and (not e["frase60"].startswith("Ya llueve, según ") or any(x in e["frase60"].lower() for x in ("puede llover", "probable", "posible", "empezar"))): falla("ya llueve y la proxima hora lo pone en duda", e["frase60"], *caso)
+    if not e["llueve"] and "Ya llueve" in e["frase60"]: falla("dice que ya llueve sin que nadie lo observe", e["frase60"], *caso)
     if e.get("frase") and e["llueve"] and "osible" in e["frase"]: falla("frase con posible lluvia y ya llueve", e["frase"], *caso)
     if ("Ya llueve" in e["texto"] or "Ya puede" in e["texto"]) and "empezar" in e["texto"] + e.get("frase", ""): falla("ya llueve y dice cuando empezaria", *caso)
     if "  " in t + e["texto"] or ".." in e["texto"] or "None" in t + e["texto"]: falla("redaccion", *caso)
