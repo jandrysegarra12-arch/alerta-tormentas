@@ -1,7 +1,7 @@
 """Todas las pruebas de la app en un solo paso. Desde la carpeta del proyecto: python pruebas/probar.py
 
-Necesita Python 3.12 con vigia/requirements.txt y Node 22 o mas nuevo. La de pantallas usa Chrome o Edge y puppeteer-core;
-si faltan, se omite y se dice. No usa claves, no envia avisos y no toca la app publicada.
+Necesita Python 3.12 con vigia/requirements.txt y Node 22 o mas nuevo. Las de pantalla usan Chrome o Edge y puppeteer-core;
+si faltan, se omiten y se dice. En la PC del dueño todo esta en .herramientas (no se sube). No usa claves, no envia avisos y no toca la app publicada.
 Termina con codigo 0 solo si ninguna fallo. Para ver una completa: python pruebas/t_titulos.py
 """
 import glob
@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
-NODE = os.environ.get("NODE") or shutil.which("node")
+NODE = os.environ.get("NODE") or next((x for x in (os.path.abspath(".herramientas/node/node.exe"),) if os.path.exists(x)), None) or shutil.which("node")
 ENTORNO = {**os.environ, "APP_URL": "http://x", "CLAVE_VIGIA": "x", "PYTHONUTF8": "1", "PYTHONWARNINGS": "ignore"}
 
 

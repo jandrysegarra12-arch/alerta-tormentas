@@ -7,7 +7,7 @@ import { execFile, execFileSync } from "child_process"; import fs from "fs"; imp
 
 export const SERVIDOR = "https://alerta-tormentas.eloro-ec.workers.dev", PAGINAS = { tormentasproyeccion: "https://tormentasproyeccion.pages.dev", tormentaseloro: "https://tormentaseloro.pages.dev" };
 const raiz = path.resolve(import.meta.dirname, ".."), ms = (t) => new Promise((r) => setTimeout(r, t));
-const wrangler = path.resolve(process.env.MODULOS || raiz, "node_modules/wrangler/bin/wrangler.js");
+const wrangler = [process.env.MODULOS, path.join(raiz, ".herramientas"), raiz].filter(Boolean).map((d) => path.resolve(d, "node_modules/wrangler/bin/wrangler.js")).find((f) => fs.existsSync(f)) || "";
 const orden = (args, cwd) => new Promise((ok, no) => execFile(process.execPath, [wrangler, ...args], { cwd, timeout: 240000, maxBuffer: 1e7, env: { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CI: "1" } },
   (e, sale, mal) => (e ? no(new Error(`wrangler ${args.slice(0, 3).join(" ")}: ${(mal + sale).trim().slice(-900)}`)) : ok(sale))));
 const archivos = (d) => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter((x) => x.isFile()).map((x) => path.relative(d, path.join(x.parentPath, x.name)).replaceAll("\\", "/"));
@@ -50,7 +50,7 @@ async function principal() {
   const [que, a, b] = process.argv.slice(2), git = (...x) => execFileSync("git", x, { cwd: raiz, encoding: "utf8" }).trim();
   if (que === "--avisar") return avisar(a, b);
   if (que === "--comprobar") { const mal = await comprobar(raiz, 1); console.log(mal.length ? "DISTINTO:\n  " + mal.slice(0, 20).join("\n  ") : "IGUAL EN LOS TRES"); process.exitCode = mal.length ? 1 : 0; return; }
-  if (!fs.existsSync(wrangler)) throw new Error("falta wrangler: npm install --no-save wrangler@4.177.0");
+  if (!wrangler) throw new Error("falta wrangler: npm install --no-save wrangler@4.177.0");
   if (process.env.GITHUB_ACTIONS && !process.env.CLOUDFLARE_API_TOKEN) throw new Error("falta el permiso de Cloudflare: guarda CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID en los secretos de GitHub (mira «Permisos» en AGENTS.md)");
   const distinta = (r) => { try { git("diff", "--quiet", "origin/estable", "HEAD", "--", r); return false; } catch { return true; } };
   let error = "";
