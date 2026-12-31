@@ -604,17 +604,27 @@ export function horaDe(p, ya) {
   const otro = /lunes|martes|miercoles|jueves|viernes|sabado|domingo/.test(p) ? "" : man || h * 60 + +min <= ahora ? " de mañana" : " de hoy";
   return `En la pregunta, "las ${m[1]}${m[2] ? ":" + m[2] : ""}" son las ${String(h).padStart(2, "0")}:${min}${otro}.`;
 }
+// los mismos textos de la tarjeta principal de la app
+const SIGNIFICA = ["", "Nube que empieza o se deshace. Puede dejar lluvia débil.", "Tormenta formada. Puede dejar lluvia fuerte y algunos rayos.", "Nube muy alta o con muchos rayos. A menudo deja lluvia fuerte.", "La más intensa. Casi siempre llueve, por lo general fuerte y con rayos."], VECES = ["", "1 de cada 3 veces", "1 de cada 3 veces", "6 de cada 10 veces", "9 de cada 10 veces"];
+// que significa cada nivel: se responde con el texto de la app. La IA cambiaba el sentido de las cifras
+export function definir(p, l, nombre) {
+  if (!/signific|quiere decir|que (?:es|son) (?:el |la |los |una |un )?(?:tormenta|nivel)|que tan fuerte|niveles/.test(p) || !/nivel|tormenta/.test(p)) return null;
+  const n = [/debil/, /moderad/, /fuerte/, /extrem/].findIndex((x) => x.test(p.replace("que tan fuerte", ""))) + 1, uno = (g) => `${SIGNIFICA[g]} Con este nivel llueve ${VECES[g]}.`;
+  if (n) return `Tormenta ${GRADO[n]} es el nivel ${n} de 4. ${uno(n)}`;
+  if (l?.grado) return `${l.tipo === "viene" ? `La tormenta que va hacia ${nombre}` : `La tormenta de ${nombre}`} es de nivel ${l.grado} de 4, ${GRADO[l.grado]}. ${uno(l.grado)}`;
+  return `En ${nombre} no hay tormenta ahora. Los niveles son cuatro: débil, moderada, fuerte y extrema, según lo alta y fría que es la nube y los rayos cercanos. Con los dos primeros llueve 1 de cada 3 veces; con el tercero, 6 de cada 10, y con el cuarto, 9 de cada 10.`;
+}
 export function contexto(e, k, ya, calles, T = temas("")) {
   const l = e.lugares?.[k], p = e.pronostico?.[k], a = enEC(ya), hoy = a.slice(0, 10), H = +a.slice(11, 13), r = [], en = (f) => { const n = Math.round((Date.parse(f) - Date.parse(hoy)) / 864e5); return `${n === 0 ? "hoy " : n === 1 ? "mañana " : ""}${diaLargo(f)}`; };
   r.push(`Ciudad: ${NOMBRES[k]}. Ahora son las ${a.slice(11, 16)} del ${diaLargo(hoy)}. Datos de las ${aLas(e.hora)}.`);
   const tiempo = T.has("clima") || T.has("dias") || (k !== "machala" && !["clases", "luz", "marea", "agua"].some((x) => T.has(x)));
-  if (l && T.has("clima")) r.push(`Satélite: ${l.titulo}. ${l.texto} ${l.rayos30 ? `${l.rayos30} rayos cerca en 30 minutos.` : "Sin rayos cerca en 30 minutos."}${l.rayo_km ? ` Rayo más cercano a ${Math.round(l.rayo_km)} km.` : ""} Próxima hora: ${l.frase60 || "sin dato"}`);
+  if (l && T.has("clima")) r.push(`Satélite: ${l.titulo}. ${l.texto} ${l.rayos30 ? `${l.rayos30} rayos cerca en 30 minutos.` : "Sin rayos cerca en 30 minutos."}${l.rayo_km ? ` Rayo más cercano a ${Math.round(l.rayo_km)} km.` : ""} Próxima hora: ${l.frase60 || "sin dato"} Nivel de tormenta ahora: ${l.grado ? `${l.grado} de 4, ${GRADO[l.grado]}` : "ninguno, no hay tormenta en la ciudad ni en camino"}.`);
   if (p?.horas?.length && tiempo) {
     const i0 = Math.round((Date.parse(hoy) - Date.parse(p.desde.slice(0, 10))) / 36e5) + H, seg = [];
     r.push(`Temperatura ahora ${cm(p.temp, 0)} °C, sensación ${cm(p.sens, 0)} °C, humedad ${p.hum} %, viento ${cm(p.viento, 0)} km/h.`);
     for (let i = i0; i < Math.min(i0 + 34, p.horas.length); i++) seg.push(`${i === i0 || i % 24 === 0 ? `[${en(new Date(Date.parse(p.desde.slice(0, 10)) + i * 36e5).toISOString().slice(0, 10))}] ` : ""}${h2(i)} ${cuan(p.prob[i])} ${p.prob[i]}% ${cm(p.horas[i])}mm ${cm(p.temps[i], 0)}°`);
     if (T.has("clima")) r.push(`Pronóstico por horas (hora, probabilidad de lluvia, lluvia, temperatura): ${seg.join("; ")}.`);
-    r.push(`Por día: ${p.dias.filter((d) => d.fecha >= hoy).map((d) => { const b = Math.round((Date.parse(d.fecha) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = p.ventanas.filter((x) => x.ini < b + 24 && x.fin > b).map((x) => `${h2(Math.max(x.ini, b))} a ${x.fin >= b + 24 ? "24:00" : h2(x.fin)}`); if (d.fecha === hoy) { const f = p.horas.slice(i0, b + 24), v2 = v.filter((x) => x.slice(-5) > a.slice(11, 16)); const mx = Math.max(0, ...p.prob.slice(i0, b + 24)); return `hoy día completo, con lo que ya cayó: ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C (para comparar días); en lo que queda de hoy: lluvia ${cuan(mx)}, hasta ${mx}%, ${cm(f.reduce((x, y) => x + y, 0))} mm${v2.length ? `, lluvia probable de ${v2.join(" y ")}` : ", sin horas de lluvia probable"}`; } return `${en(d.fecha)}: lluvia ${cuan(d.prob)} de día (07:00 a 20:00), ${d.prob}%${d.noche == null ? "" : `, y ${cuan(d.noche)} de noche (20:00 a 07:00), ${d.noche}%`}, ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C${v.length ? `, lluvia probable de ${v.join(" y ")}` : ""}`; }).join("; ")}.`);
+    r.push(`Por día: ${p.dias.filter((d) => d.fecha >= hoy).map((d) => { const b = Math.round((Date.parse(d.fecha) - Date.parse(p.desde.slice(0, 10))) / 36e5), v = p.ventanas.filter((x) => x.ini < b + 24 && x.fin > b).map((x) => `${h2(Math.max(x.ini, b))} a ${x.fin >= b + 24 ? "24:00" : h2(x.fin)}`); if (d.fecha === hoy) { const f = p.horas.slice(i0, b + 24), v2 = p.ventanas.filter((x) => x.ini < b + 24 && x.fin > i0).map((x) => `${x.ini <= i0 ? "desde ahora hasta las" : `de ${h2(x.ini)} a`} ${x.fin >= b + 24 ? "24:00" : h2(x.fin)}`); const mx = Math.max(0, ...p.prob.slice(i0, b + 24)); return `hoy día completo, con lo que ya cayó: ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C (para comparar días); en lo que queda de hoy: lluvia ${cuan(mx)}, hasta ${mx}%, ${cm(f.reduce((x, y) => x + y, 0))} mm${v2.length ? `, lluvia probable ${v2.join(" y ")}` : ", sin horas de lluvia probable"}${d.noche == null ? "" : `; esta noche (20:00 a 07:00): lluvia ${cuan(d.noche)}, ${d.noche}%`}`; } return `${en(d.fecha)}: lluvia ${cuan(d.prob)} de día (07:00 a 20:00), ${d.prob}%${d.noche == null ? "" : `, y ${cuan(d.noche)} de noche (20:00 a 07:00), ${d.noche}%`}, ${cm(d.med, 0)} mm, ${cm(d.tmin, 0)} a ${cm(d.tmax, 0)} °C${v.length ? `, lluvia probable de ${v.join(" y ")}` : ""}`; }).join("; ")}.`);
   }
   const i = e.inamhi?.[k]; if (i && Date.parse(i.fin) > ya && (tiempo || T.has("agua"))) r.push(`Advertencia del INAMHI: ${i.evento}, nivel ${i.grado}, hasta el ${diaLargo(enEC(i.fin).slice(0, 10))} a las ${aLas(i.fin)}.`);
   if (k !== "machala") { r.push("La app no tiene datos de clases, cortes de luz, mareas ni calles inundadas en esta ciudad: solo en Machala."); return r; }
@@ -636,6 +646,7 @@ const GUIA_PREGUNTA = `Respondes preguntas dentro de una app del clima de El Oro
 - Responde solo con esos datos, en una o dos oraciones cortas, en español neutro. Empieza por la respuesta.
 - Copia horas, cantidades y porcentajes tal como están: no inventes, no calcules y no redondees. Escribe siempre las horas como en los datos (17:00, no "5 p.m.").
 - No le pongas a un lugar un dato que es de otro lugar.
+- Escribe con naturalidad: "la lluvia es probable (75 %)", nunca "probabilidad probable".
 - El pronóstico nunca es seguro. Usa la misma palabra que trae el dato: poco probable, posible o probable.
 - Si un dato viene de prensa, redes o publicaciones, o está sin confirmar, dilo en la respuesta.
 - Si preguntan si es seguro o conviene hacer algo, cuenta lo que dicen los datos y no opines ni aconsejes.
@@ -661,6 +672,8 @@ async function preguntar(req, env) {
   const usadas = u?.yo || 0;
   if (usadas >= POR_PERSONA || (u?.red || 0) >= POR_RED) return json({ error: "ya usaste las preguntas de hoy. Mañana podrás hacer más", quedan: 0 }, 429);
   const anotar = [env.REPORTES.prepare("INSERT INTO consultas (dia, quien, ip, n) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1").bind(dia, d.yo, huella)], quedan = POR_PERSONA - usadas - 1;
+  const fija = definir(p, e.lugares?.[k], NOMBRES[k]);
+  if (fija) { await env.REPORTES.batch(anotar); return json({ respuesta: fija, sabe: true, lugar: k, hora: e.hora, quedan }); }
   if (c) { await env.REPORTES.batch(anotar); return json({ ...JSON.parse(c.r), quedan }); }
   if ((g?.preg || 0) >= TOPE_PREGUNTAS) return json({ error: "se acabaron las preguntas de hoy para todos. Los avisos siguen funcionando" }, 429);
   if (!env.AI) return json({ error: "no disponible" }, 503);

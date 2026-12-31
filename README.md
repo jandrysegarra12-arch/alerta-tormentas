@@ -66,7 +66,7 @@ Cuando los reportes no coinciden con el satélite, `vigia/revisor.py` junta la e
 ## Resumen del día y preguntas
 
 - **Hoy en Machala** (`vigia/resumen.py`): junta en un texto corto la lluvia que falta por caer, el riesgo de inundación, la marea alta si coincide con la lluvia, clases, cortes de luz, calles con agua y la advertencia del INAMHI. Lo que no tiene novedad se omite. Es también el texto de la notificación de la mañana. Lo arma el código: se probó a redactarlo con IA y no mejoraba.
-- **Preguntar a la app** (`/api/preguntar`): una IA responde solo con los datos de la ciudad elegida, y se le envían nada más los del tema preguntado. El servidor descarta cualquier respuesta con un número que no esté en esos datos o que dé consejos. Si preguntan si algo es seguro, se muestran los datos sin opinar.
+- **Preguntar a la app** (`/api/preguntar`): una IA responde solo con los datos de la ciudad elegida, y se le envían nada más los del tema preguntado. El servidor descarta cualquier respuesta con un número que no esté en esos datos o que dé consejos. Si preguntan si algo es seguro, se muestran los datos sin opinar. Lo que significa cada nivel de tormenta se responde con un texto fijo, porque la IA cambiaba el sentido de las cifras.
 - **Límites:** 10 preguntas al día por dispositivo y un tope diario común, aparte de la cuota de los avisos. Las preguntas no se guardan, solo cuántas hizo cada dispositivo ese día.
 
 ## Clases y luz en Machala
