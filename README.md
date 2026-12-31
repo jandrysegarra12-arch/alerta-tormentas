@@ -20,7 +20,7 @@ Web app instalable (iPhone y Android) que avisa cuando una tormenta se acerca a 
 ## Corrección automática
 Cada respuesta y cada observación de aeropuerto se guarda junto con lo que veía el satélite en ese momento (`vigia/ajuste.py`):
 - **Al instante:** las respuestas de los últimos 40 minutos cambian la estimación de la ciudad y se diluyen después. Si varias personas dicen que no llueve y no hay rayos a 15 km, no se avisa como tormenta.
-- **A largo plazo:** con al menos 25 casos en 6 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
+- **A largo plazo:** con al menos 25 casos en 14 días se corrige la probabilidad de cada ciudad, solo si acierta más en días que no usó para aprender.
 - Quien suele contradecir a los demás pesa menos. Hay un límite de ciudades por persona y de personas por red. No se guarda la dirección IP, solo una huella diaria que se borra a los dos días.
 
 ## La app se revisa sola

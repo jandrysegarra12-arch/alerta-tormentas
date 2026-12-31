@@ -7,6 +7,7 @@
 3. Correccion inmediata: las respuestas de los ultimos 40 minutos mueven la estimacion de ahora y se diluyen despues.
 """
 import json
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 import numpy as np
@@ -24,7 +25,13 @@ PESOS_NUBE = (0.952, 0.049, 0.731, -0.001, 0.701, 1.563, 1.166, 1.181, 1.32, 0.2
 ESCALA = np.array([2.0, 3.0, 6.0, 10.0, 10.0])
 LLUEVE = 0.4  # desde aqui se dice "lluvia probable"
 DURA_NUBE = 9.0  # pasos de 10 minutos en que el detalle de la nube va perdiendo peso
-MIN_EPISODIOS, MIN_DIAS = 25, 6
+# Con un año de seis aeropuertos (4 326 observaciones), corregir con solo 7 dias empeoraba el calculo o lo dejaba igual. Desde 14 dias y con
+# este freno mejoro en las ocho pruebas. Aprender solo de las horas con nube no sirvio. El 31 de diciembre de 2026, con 7 dias, la correccion
+# le habia bajado a Santa Rosa de 44 a 33 % en plena lluvia
+MIN_EPISODIOS, MIN_DIAS, FRENO = 25, 14, 0.3
+# Entre dos lecturas del mismo aeropuerto con menos de 20 minutos de diferencia, si una dice lluvia, una de cada cuatro veces la otra no. Por eso
+# un desacuerdo no basta para desconfiar: cada persona empieza con ocho coincidencias a favor. Quien miente siempre cae casi igual de rapido
+CERCA, BASE = 1200, 8
 TOPE_AJUSTE = 1.5
 _s = lambda z: 1 / (1 + np.exp(-np.clip(z, -30, 30)))
 logit = lambda p: float(np.log(p / (1 - p)))
@@ -65,22 +72,27 @@ def partida(z):
 
 # ---------- correccion aprendida ----------
 def confianza(filas):
-    """Que tanto coincide cada persona con los demas (y con el aeropuerto) en la misma ciudad y media hora."""
-    grupos, conf = defaultdict(list), defaultdict(lambda: 0.8)
-    for f in filas:
-        grupos[f["lugar"], f["t"] // 1800].append(f)
+    """Que tanto coincide cada persona con los demas (y con el aeropuerto) en la misma ciudad, con 20 minutos de diferencia como maximo."""
+    por, conf = defaultdict(list), defaultdict(lambda: 0.8)
+    for f in sorted(filas, key=lambda f: f["t"]):
+        por[f["lugar"]].append(f)
+    pares = []
+    for l in por.values():
+        ts = [f["t"] for f in l]
+        for f in l:
+            if f["origen"] != "aeropuerto":
+                pares.append((f, [o for o in l[bisect_left(ts, f["t"] - CERCA):bisect_right(ts, f["t"] + CERCA)] if o["quien"] != f["quien"]]))
     for _ in range(4):  # quien ya se vio que falla pesa menos al juzgar a los demas
         bien, total = defaultdict(float), defaultdict(float)
-        for g in grupos.values():
-            for f in g:
-                otros = [(2.4 if o["origen"] == "aeropuerto" else conf[o["quien"]], bool(o["v"])) for o in g if o["quien"] != f["quien"]]
-                suma = sum(w for w, _ in otros)
-                acuerdo = sum(w for w, v in otros if v == bool(f["v"]))
-                if suma > 0.2:
-                    total[f["quien"]] += min(suma, 1)
-                    bien[f["quien"]] += min(suma, 1) * acuerdo / suma
+        for f, cerca in pares:
+            otros = [(2.4 if o["origen"] == "aeropuerto" else conf[o["quien"]], bool(o["v"])) for o in cerca]
+            suma = sum(w for w, _ in otros)
+            acuerdo = sum(w for w, v in otros if v == bool(f["v"]))
+            if suma > 0.2:
+                total[f["quien"]] += min(suma, 1)
+                bien[f["quien"]] += min(suma, 1) * acuerdo / suma
         # empieza en 0,8 y se mueve con las coincidencias; quien falla siempre deja de contar
-        conf = defaultdict(lambda: 0.8, {q: float(np.clip(2 * (bien[q] + 4 * 0.9) / (n + 4) - 1, 0, 1)) for q, n in total.items()})
+        conf = defaultdict(lambda: 0.8, {q: float(np.clip(2 * (bien[q] + BASE * 0.9) / (n + BASE) - 1, 0, 1)) for q, n in total.items()})
     return conf
 
 
@@ -110,7 +122,7 @@ def _ajustar(ep, lugares):
     for i, e in enumerate(ep):
         A[i, 1 + lugares.index(e[0])] = 1
     z, y, w = (np.array([e[k] for e in ep], float) for k in (2, 3, 4))
-    b, freno = np.zeros(n), np.eye(n) / 0.6 ** 2
+    b, freno = np.zeros(n), np.eye(n) / FRENO ** 2
     for _ in range(25):
         p = _s(z + A @ b)
         paso = np.linalg.solve((A * (w * p * (1 - p))[:, None]).T @ A + freno, A.T @ (w * (y - p)) - freno @ b)
