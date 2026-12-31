@@ -255,7 +255,7 @@ def rematar(e, n, o, gente, ahora):
             e["texto"] = f"Ya llueve, {quien}. {e['texto']}"
         if e.get("frase"):
             e["frase"] = f"Ya llueve. {e['frase']}"
-    elif e["tipo"] == "nada" and pm is not None and pm >= 100 * ajuste.LLUEVE and not e.get("revision"):
+    elif e["tipo"] == "nada" and pm is not None and pm >= 100 * ajuste.LLUEVE and (e.get("revision") or {}).get("decision") != "no_llueve":
         e.update(titulo=f"{'Lluvia probable' if pm >= 50 else 'Posible lluvia'} en {n}", texto="Lluvia de nubes bajas o de los bordes de una tormenta cercana, sin tormenta sobre la ciudad.")
     elif e["tipo"] == "viene" and e.get("h60") and e["h60"][0] >= 50 and e.get("clase") != "exterior":
         # el centro no ha llegado, pero los bordes ya mojan: asi la hora de llegada no contradice la probabilidad de ahora
@@ -438,8 +438,8 @@ def importancia(e):
     pm = max(e["h60"]) if e.get("h60") else None
     if e.get("confirma") or ((e.get("llueve") or {}).get("fuerte") and e["llueve"]["de"] != "gente"):
         return 2
-    if e["nivel"] < 2:
-        return int(pm is not None and pm >= SIN_TORMENTA)
+    if e["nivel"] < 2:  # si la revision concluyo que no llueve, el titulo lo dice y no se avisa
+        return int(pm is not None and pm >= SIN_TORMENTA and not e.get("titulo", "").startswith("Sin "))
     if (e.get("eta") or 0) > 60 and not e["rayos15"]:
         return 0  # falta mas de una hora: todavia puede cambiar de rumbo o deshacerse
     if not (pm is None or pm >= AVISA or e["rayos15"] or (e.get("grado", 0) >= 3 and pm >= FUERTE)):
