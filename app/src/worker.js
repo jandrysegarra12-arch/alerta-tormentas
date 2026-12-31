@@ -913,12 +913,13 @@ export async function arrancar(env, f) {
   });
   // una vez al dia se confirma encendida, antes de que llegue a apagarse
   if (f.getUTCHours() === 9 && f.getUTCMinutes() < 10) await pedir("enable", "PUT").then((r) => r.ok || console.error("encender", r.status)).catch((e) => console.error("encender", e));
-  let r = await pedir("dispatches", "POST", { ref: "main" });
+  // `estable` es la ultima version que paso las pruebas; si su archivo de arranque no sirve, se usa el de la anterior
+  const lanzar = async () => { let r; for (const ref of ["estable", "anterior"]) { r = await pedir("dispatches", "POST", { ref }); if (r.ok || r.status === 401) break; console.error("github", ref, r.status, (await r.text()).slice(0, 200)); } return r; };
+  let r = await lanzar();
   if (!r.ok && r.status !== 401) {
-    console.error("github", r.status, (await r.text()).slice(0, 200));
     const x = await pedir("enable", "PUT");
     console.log("encender", x.status);
-    if (x.ok) r = await pedir("dispatches", "POST", { ref: "main" });
+    if (x.ok) r = await lanzar();
   }
   if (!r.ok) console.error("github", r.status);
   const vence = r.headers.get("github-authentication-token-expiration");

@@ -11,16 +11,36 @@ concurrency:
 jobs:
   revisar:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
+    env:
+      APP_URL: https://alerta-tormentas.eloro-ec.workers.dev
+      CLAVE_VIGIA: ${{ secrets.CLAVE_VIGIA }}
     steps:
+      # corre la ultima version que paso las pruebas (rama estable); si falla, corre la anterior y el repaso diario lo cuenta
       - uses: actions/checkout@v7
+        with:
+          ref: estable
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: vigia/requirements.txt
-      - run: pip install -q -r vigia/requirements.txt
-      - run: python vigia/vigia.py
+      - name: Revisar el cielo
+        id: nueva
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          pip install -q -r vigia/requirements.txt
+          python vigia/vigia.py
+      - name: Traer la version anterior
+        if: steps.nueva.outcome == 'failure'
+        uses: actions/checkout@v7
+        with:
+          ref: anterior
+      - name: Revisar el cielo con la version anterior
+        if: steps.nueva.outcome == 'failure'
+        run: |
+          pip install -q -r vigia/requirements.txt
+          python vigia/vigia.py
         env:
-          APP_URL: https://alerta-tormentas.eloro-ec.workers.dev
-          CLAVE_VIGIA: ${{ secrets.CLAVE_VIGIA }}
+          RESPALDO: "1"

@@ -16,10 +16,10 @@ q=R({}, {estado:401,hora:H(9000)});ok("caida y permiso: un solo aviso",q.avisos.
 q=R({plazo:7,permiso:5},{estado:undefined});ok("GitHub sin respuesta no borra lo anotado",q.g.plazo===7&&q.g.permiso===5,q);
 // arranque con un GitHub simulado
 const env={GITHUB_TOKEN:"x",GITHUB_REPO:"a/b"},dia=new Date("2027-02-27T15:03:00Z");let l,on;
-globalThis.fetch=async(u,o)=>{const k=u.split("/").pop();l.push(k);if(k==="enable"){on=true;return new Response(null,{status:204})}return on?new Response("{}",{status:200,headers:{"github-authentication-token-expiration":"2027-12-25 05:00:00 UTC"}}):new Response("disabled",{status:422})};
-l=[];on=false;q=await m.arrancar(env,dia);ok("apagada: enciende y reintenta",l.join()==="dispatches,enable,dispatches"&&q.estado===200&&q.vence,[l,q]);
-l=[];on=true;await m.arrancar(env,dia);ok("normal: un solo pedido",l.join()==="dispatches",l);
-l=[];await m.arrancar(env,new Date("2027-02-27T09:03:00Z"));ok("4 am: confirma encendida",l.join()==="enable,dispatches",l);
+let rota=false;globalThis.fetch=async(u,o)=>{const k=u.split("/").pop(),ref=o.body&&JSON.parse(o.body).ref;l.push(ref||k);if(rota&&ref==="estable")return new Response("no se entiende",{status:422});if(k==="enable"){on=true;return new Response(null,{status:204})}return on?new Response("{}",{status:200,headers:{"github-authentication-token-expiration":"2027-12-25 05:00:00 UTC"}}):new Response("disabled",{status:422})};
+l=[];on=false;q=await m.arrancar(env,dia);ok("apagada: enciende y reintenta",l.join()==="estable,anterior,enable,estable"&&q.estado===200&&q.vence,[l,q]);
+l=[];on=true;await m.arrancar(env,dia);ok("normal: un solo pedido",l.join()==="estable",l);l=[];rota=true;q=await m.arrancar(env,dia);rota=false;ok("arranque roto en la estable: usa el de la anterior",l.join()==="estable,anterior"&&q.estado===200,l);
+l=[];await m.arrancar(env,new Date("2027-02-27T09:03:00Z"));ok("4 am: confirma encendida",l.join()==="enable,estable",l);
 // completo: solo a los equipos del dueño
 const b=x=>Buffer.from(x).toString("base64url"),kp=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]),pub=b(await crypto.subtle.exportKey("raw",kp.publicKey)),sub=n=>({endpoint:"https://falso/"+n,p256dh:pub,auth:b(crypto.getRandomValues(new Uint8Array(16))),lugares:["machala"]});
 const kv={estado:{hora:"2027-02-27T13:00:00Z"},duenos:["sub:yo"],"sub:yo":sub("yo"),"sub:otro":sub("otro")},pone=[],env2={...env,...await claves(),ORIGEN:"https://x",DATOS:{get:async k=>kv[k]??null,put:async(k,v)=>{pone.push(k);kv[k]=JSON.parse(v)},list:async()=>({keys:[],list_complete:true})},REPORTES:{prepare:()=>{const p={bind:()=>p,all:async()=>({results:[]}),first:async()=>null,run:async()=>({meta:{}})};return p},batch:async l=>l.map(()=>({results:[]}))}};

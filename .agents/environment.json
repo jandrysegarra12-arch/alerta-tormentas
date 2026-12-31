@@ -1,0 +1,1 @@
+{ "install": "python3 -m pip install -q -r vigia/requirements.txt; npm install --no-save --no-audit --no-fund puppeteer-core@26.3.0" }

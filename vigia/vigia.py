@@ -634,6 +634,8 @@ def calibracion(previo, ahora):
 def revisar():
     ahora = datetime.now(timezone.utc)
     FALLAS.clear()
+    if os.environ.get("RESPALDO"):  # fallo la ultima version y esta corriendo la anterior
+        FALLAS.append("version")
     previo = api("/api/vigia/estado")
     if previo and previo.get("imagen") and previo.get("formato") == FORMATO:
         ult = sat.lista_infrarrojo(ahora, 35)
