@@ -1,4 +1,5 @@
-h5py
-numpy
-scipy
-pillow
+# versiones fijas: una actualizacion ajena no puede detener la app. Se cambian solo despues de probarlas en una rama
+h5py==3.16.0
+numpy==2.6.0
+scipy==1.18.1
+pillow==13.0.0
